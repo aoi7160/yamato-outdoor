@@ -275,6 +275,8 @@ function demoTray(s: Settings): TrayItem[] {
     const x = d[it.id];
     return {
       ...it,
+      // 本物の依頼と取り違えないよう、件名の頭にも【デモ】を付ける(デモの記事にコメントしても、Notionには届かない)
+      title: it.title.startsWith('【デモ】') ? it.title : `【デモ】${it.title}`,
       state: x ? LOCAL_STATE[x.state] : '承認待ち',
       round: x?.round ?? 0,
       size: x?.size,

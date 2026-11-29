@@ -209,13 +209,25 @@ const RULES = [
     key: 'length',
     label: '一文の長さ',
     doc: '1. 文体(一文の長さ)',
-    rule: '一文50字以内が目安。読点が3つ以上なら切る',
+    rule: '一文40〜80字が目安。100字を超えたら切る。短い文(24字未満)を3つ以上畳みかけない(AIっぽく読める。スキル yamato-humanize)。読点が3つ以上なら切る',
     run: (a, p, ss) => {
-      const long = ss.filter((s) => zenLen(s) > 50).sort((x, y) => zenLen(y) - zenLen(x));
+      const long = ss.filter((s) => zenLen(s) > 100).sort((x, y) => zenLen(y) - zenLen(x));
       const commas = ss.filter((s) => (s.match(/、/g) ?? []).length >= 3);
+      // 段落ごとに、短い文が3つ以上続くところ(畳みかけ)を探す
+      const choppy = [];
+      for (const par of p.paragraphs) {
+        const ps = par.split(/(?<=[。？！])/).map((x) => x.trim()).filter(Boolean);
+        let run = [];
+        for (const s of ps) {
+          if (zenLen(s) < 24) run.push(s);
+          else run = [];
+          if (run.length === 3) choppy.push(run.join(''));
+        }
+      }
       return [
-        ...(long.length ? [`50字を超える文が${long.length}文(全${ss.length}文)。いちばん長いもの(${zenLen(long[0])}字):${long[0]}`] : []),
+        ...(long.length ? [`100字を超える文が${long.length}文(全${ss.length}文)。いちばん長いもの(${zenLen(long[0])}字):${long[0]}`] : []),
         ...long.slice(1, 3).map((s) => `${zenLen(s)}字:${s}`),
+        ...(choppy.length ? [`短い文の畳みかけが${choppy.length}か所。例:${choppy[0]}`] : []),
         ...(commas.length ? [`読点が3つ以上の文が${commas.length}文。例:${commas[0]}`] : []),
       ];
     },

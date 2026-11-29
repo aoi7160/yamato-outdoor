@@ -92,6 +92,15 @@ Notion「YAMATO BASE CAMP」→「承認トレイ」(データソースはペー
 
 ## 4. 自分で校閲する
 
+**最初に、AI感の点検を必ず通す**(スキル `.claude/skills/yamato-humanize/SKILL.md` の手順。CEOの指示で毎回):
+
+```bash
+python3 -I .claude/skills/yamato-humanize/check_ai_text.py /path/to/article.json
+```
+
+候補を文脈で判断して直し(短い文の畳みかけ・詰めすぎ・決まり文句)、もう一度かける。直した件数は承認トレイの「対応」に1行書く。
+そのあとで、コンソールの自動チェックと同じルールで調べる:
+
 書いた本文を、コンソールの自動チェックと同じルールで調べる:
 
 ```bash

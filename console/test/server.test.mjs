@@ -162,7 +162,7 @@ assert.deepEqual(
 assert.equal(bad.marks, true, '「」の中の?は数えない(見出しの!は見出しのチェックで拾う)');
 assert.equal(art.url, 'https://yamato-outdoor.com/mountain-climbing/boots/test/');
 assert.ok(art.checks.find((c) => c.key === 'repeat').findings[0].includes('ここを理解して選べば'));
-const okArt = checkArticle({ id: 'b', title: 'あ'.repeat(32), description: 'い'.repeat(100), tags: ['a', 'b', 'c'], contentHtml: '<p class="pr-notice">広告</p>' + ['一', '二', '三', '四'].map((x) => `<h2>${x}</h2><p>短い文だ。次の文である。<a href="/a/">内部</a></p>`).join('') });
+const okArt = checkArticle({ id: 'b', title: 'あ'.repeat(32), description: 'い'.repeat(100), tags: ['a', 'b', 'c'], contentHtml: '<p class="pr-notice">広告</p>' + ['一', '二', '三', '四'].map((x) => `<h2>${x}</h2><p>理由と結果をつないで、ひとつの考えを1文で書いた文である。<a href="/a/">内部</a></p>`).join('') });
 assert.deepEqual(okArt.checks.filter((c) => !c.ok).map((c) => c.key), []);
 // 校閲チェックのASP一覧が、公開サイト(src/lib/affiliate.ts)とずれていないか
 {
