@@ -4,8 +4,8 @@
  *
  *   GET /api/connectors        … 各連携の「設定済みか」だけ(数字は取りにいかない)
  *   GET /api/connectors/<id>   … その連携の数字(連携ごとの ttl だけキャッシュ。?fresh=1 で取り直し)
- *   GET  /api/approvals        … 承認トレイ(Notion)の依頼の一覧。キャッシュしない
- *   POST /api/approvals/<id>   … CEOの判断(承認 / 修正依頼 / 差し戻し / 取り消し)をNotionに書き戻す
+ *   GET  /api/approvals        … 承認トレイ(D1)の依頼の一覧。キャッシュしない
+ *   POST /api/approvals/<id>   … CEOの判断(承認 / 修正依頼 / 差し戻し / 取り消し)をD1に書き戻す
  *
  * 書き込み(POST)は、Accessの検証に加えて、同じオリジンからの X-BaseCamp ヘッダー付きの要求だけ受け付ける
  * (Accessのログインのクッキーを使って、別のサイトから判断を勝手に送らせないため)。
@@ -16,7 +16,7 @@
 import { verifyAccess } from './access.js';
 import { getCached, putCached } from './cache.js';
 import { CONNECTORS, missingEnv } from './connectors.js';
-import { decide, listApprovals, notionMissing } from './notion.js';
+import { decide, listApprovals, dbMissing } from './db.js';
 import { cmsBase } from './cms.js';
 
 const json = (body, status = 200, headers = {}) =>
@@ -66,9 +66,9 @@ export async function handleApi(request, env, waitUntil) {
   }
 }
 
-/** 承認トレイ(Notion)。未設定なら configured:false を返し、画面はデモの依頼に切り替える */
+/** 承認トレイ(D1)。D1がつながっていなければ configured:false を返し、画面はデモの依頼に切り替える */
 async function approvals(request, env, url, parts) {
-  const missing = notionMissing(env);
+  const missing = dbMissing(env);
   if (parts.length === 2 && request.method === 'GET') {
     if (missing.length) return json({ ok: false, configured: false, missing });
     try {

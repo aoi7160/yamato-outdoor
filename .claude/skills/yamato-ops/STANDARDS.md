@@ -55,7 +55,7 @@ AI検索での引用。どの部も、自分の仕事がこのどれに効くか
 | レベル | できること |
 |---|---|
 | L0 閲覧 | 読む・調べる・レポートを書く |
-| L1 下書き | 公開されない場所に書く:Notion(承認トレイ・日報・台帳)、microCMSの下書き、`claude/*` ブランチ、非公開リポジトリ `yamato-outdoor-editorial` |
+| L1 下書き | 公開されない場所に書く:BASE CAMPのデータベース(Cloudflare D1。承認トレイ・日報・案件台帳・メモ)、microCMSの下書き、`claude/*` ブランチ、非公開リポジトリ `yamato-outdoor-editorial` |
 | L2 公開・外部・お金 | microCMSで公開 / `main` へのマージ / SNS投稿 / メール・LINE配信 / 外部への連絡 / 申し込み・購入 |
 
 **L2はCEOの承認なしに実行しない。** 承認トレイに「承認すると何が起きるか」を書いて積む。
@@ -65,16 +65,16 @@ AI検索での引用。どの部も、自分の仕事がこのどれに効くか
 
 | 出力 | 場所 | 形 |
 |---|---|---|
-| CEOの承認が要るもの | Notion「YAMATO BASE CAMP」→「承認トレイ」 | 1件1ページ。書き方は `console/README.md` 11-1(本文に ```json を1つ) |
-| 部の報告(毎日・毎週・毎月) | Notion「日報・週報」のその日のページ | 見出し2「各部の報告」の下に、見出し3「<部の名前>」+ 箇条書き3〜6行 |
-| 案件 | Notion「案件台帳」 | 1案件1行。報酬には確認日 |
-| 決定ログ(議事録)・発注表 | Notion「日報・週報」のその週の週報のページ | 決定は「いつ・誰が・何を決めたか・宿題」、発注は「部・内容・期限・状態」の表 |
+| CEOの承認が要るもの | BASE CAMPの承認トレイ(D1の approvals 表) | 1件1行。`node .claude/skills/yamato-ops/basecamp.mjs` の `tray add`。本文(detail)の形は `console/README.md` 11-1 |
+| 部の報告(毎日・毎週・毎月) | BASE CAMPの日報(D1の reports 表)のその日の行。`node .claude/skills/yamato-ops/basecamp.mjs` の `report append` | 見出し2「各部の報告」の下に、見出し3「<部の名前>」+ 箇条書き3〜6行 |
+| 案件 | BASE CAMPの案件台帳(D1の deals 表) | 1案件1行。報酬には確認日。`node .claude/skills/yamato-ops/basecamp.mjs` の `deal upsert` |
+| 決定ログ(議事録)・発注表 | BASE CAMPの週報(D1の reports 表、kind=週報)のその週の行 | 決定は「いつ・誰が・何を決めたか・宿題」、発注は「部・内容・期限・状態」の表 |
 | 記事の下書き・取材・実体験・社外秘の分析 | 非公開リポジトリ `aoi7160/yamato-outdoor-editorial` | `content/` 以下。公開リポジトリには置かない |
 | 部の定義・スキル・コード | 公開リポジトリ `aoi7160/yamato-outdoor` | `claude/*` ブランチ |
 
 - **公開リポジトリに書かないもの**:売上・報酬の実額、ASPの管理画面の数字、取材の回答、個人情報、APIキー、
-  NotionやGoogleのファイルID、提携先との条件
-- 日報のページがまだ無ければ、その日の朝の担当(運営の時間割で最初に動く部)が作る。タイトルは `YYYY-MM-DD 日報`
+  GoogleのファイルID・カレンダーID・CloudflareのアカウントIDやデータベースID、提携先との条件
+- 日報の行は、その日に最初に `report append` した部の追記で自動で作られる。タイトルは `YYYY-MM-DD 日報`
 
 ### 部の報告の書き方(日報の自分の節)
 
@@ -92,7 +92,7 @@ AI検索での引用。どの部も、自分の仕事がこのどれに効くか
 
 | 道具 | 使いどころ | 注意 |
 |---|---|---|
-| Notion | 承認トレイ・日報・案件台帳 | つながっていなければ「Notionにつながっていない」と報告して止める |
+| BASE CAMPのデータベース(Cloudflare D1) | 承認トレイ・日報・案件台帳・メモ | `node .claude/skills/yamato-ops/basecamp.mjs`。Cloudflareのトークンは環境「YAMATO OUTDOOR」のネットワークシークレットで自動で付く。つながらなければ「BASE CAMPのデータベースにつながっていない」と報告して止める。**YAMATO OUTDOORではNotionを使わない**(2026-12-01 CEOの方針) |
 | Google Drive / スプレッドシート | コンテンツマップ(記事のキーワードの正) | AIはシートを書き換えない |
 | Googleカレンダー | 需要の山・公開の目安・編集会議 | 予定の追加は企画部だけ |
 | Ahrefs | 検索ボリューム・SERP | **YAMATO OUTDOOR名義のワークスペースか確かめ、違えば使わない**(本業の組織のワークスペースの枠を使わない)。数字には「Ahrefs推定」と添える |

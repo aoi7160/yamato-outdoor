@@ -166,8 +166,10 @@ A/Bテストや見比べ用に、過去のトップページ構成をブラン�
 - **ダッシュボードの自動チャットは「実データモード」(既定)では、つないだデータで分かることしか言わない。**
   分からないことは「未接続・取得中・取得失敗」と理由を言い、やっていない作業(発注・差し戻し・納品)を報告させない。
   台詞は1文が基本で、CEOが動く必要があるときだけ3〜5文(`console/src/scripts/demo.ts` の `alertsFor` と `GROUNDED`)。
-- **承認トレイの実体はNotionの「承認トレイ」データベース**(`console/server/notion.js`。手順は `console/README.md` 11章)。
-  CEOの判断(承認・修正依頼・差し戻し)はNotionに書き戻され、Claudeは「承認トレイを処理して」と頼まれたときにそれを読んで動く。
+- **YAMATO OUTDOORではNotionを使わない**(2026-12-01 CEOの方針)。承認トレイ・日報・案件台帳・メモは、
+  **BASE CAMPのデータベース(Cloudflare D1。表の定義は `console/server/schema.js`)**に置く。コンソールは `console/server/db.js`、
+  AIの各部は `node .claude/skills/yamato-ops/basecamp.mjs`(D1のHTTP API。Cloudflareのトークンは環境「YAMATO OUTDOOR」のネットワークシークレット)で読み書きする。
+  CEOの判断(承認・修正依頼・差し戻し)はD1に書き戻され、Claudeは「承認トレイを処理して」と頼まれたときにそれを読んで動く(手順は `console/README.md` 11章)。
   依頼を積むときは本文の `json` に変更前/変更後(`diffs`)・納品物の画像URL(`images`)を入れる。
   `preview` は microCMS に実際の下書きがあるときだけ書く(無い下書きのプレビューに飛ばさない)。
 - 校閲の自動チェックは `console/server/proofread.js`(画面は `/checks/`)。ルールは `docs/tone-and-manner.md` から機械で判定できるものだけ。

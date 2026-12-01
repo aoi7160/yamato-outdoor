@@ -200,8 +200,9 @@ SNS部(稼働後) ── 告知を投稿キューへ  /  データ分析 ── 
 | YAMATO 月次 | 毎月1日 8:13 | `yamato-ops monthly`(監査・P&L・事業報告・振り返り) |
 | YAMATO 記事の自動執筆 | 月・木 5:52 | `write-article`(コンテンツ制作) |
 
-- どの定期実行も、claude.aiの定期実行の画面で **Notion・Google Drive・Googleカレンダー** の接続を付け、環境を **Default** にしてから動く
-  (接続が無いと「Notionにつながっていない」と報告して止まる)。本業の接続(Slack・Salesforce・Microsoft 365 など)は付けない
+- どの定期実行も、環境 **「YAMATO OUTDOOR」**(本業の環境と分けたYAMATO専用の環境)で動かす。BASE CAMPのデータベース(Cloudflare D1)へは、
+  その環境のネットワークシークレット(api.cloudflare.com のトークン)で読み書きする。コンテンツマップ(Google Drive)・需要カレンダー(Googleカレンダー)を
+  使う回だけ、claude.aiの定期実行の画面で Google Drive・Googleカレンダーの接続を付ける。本業の接続(Slack・Salesforce・Microsoft 365 など)は付けない。Notionは使わない
 - 全部署の共通基準は `.claude/skills/yamato-ops/STANDARDS.md`(専門家の水準・想起・住み分け・出力先)
 
 ---

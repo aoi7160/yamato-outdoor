@@ -1,8 +1,8 @@
 /**
  * 承認トレイの依頼。
  *
- *   実データモード … Notionの「承認トレイ」データベース(server/notion.js)。各部(Claude)が積み、CEOの判断を書き戻す
- *   デモモード / Notion未接続 … 下の TEMPLATES(デモ)。設定の「承認依頼」の件数だけ上から積み、判断はこのブラウザにだけ保存する
+ *   実データモード … BASE CAMPのデータベース(Cloudflare D1)の承認トレイ(server/db.js)。各部(Claude)が積み、CEOの判断を書き戻す
+ *   デモモード / データベース未接続 … 下の TEMPLATES(デモ)。設定の「承認依頼」の件数だけ上から積み、判断はこのブラウザにだけ保存する
  *
  * 依頼ごとに「詳細」を持つ。CEOが承認トレイから離れずに中身を確かめられるように、
  * 対象のページ(公開中の記事・下書きプレビュー・PR)へのリンク、変更点、本文の変更前/変更後、
@@ -55,7 +55,7 @@ export type ApprovalDetail = {
   diffs?: ApprovalDiff[];
   /** 外部への連絡の文面など、そのまま読ませたい長文 */
   draft?: { label: string; text: string };
-  /** デザイン案の見本(SVG文字列。デモの依頼だけ。Notionの依頼からは受け取らない) */
+  /** デザイン案の見本(SVG文字列。デモの依頼だけ。データベースの依頼からは受け取らない) */
   imageSvg?: string;
   /** 納品物・デザイン案の画像(https のURL) */
   images?: { src: string; alt?: string; caption?: string }[];
@@ -229,7 +229,7 @@ export const approvalItems = (s: Settings) =>
 
 export const APPROVAL_MAX = TEMPLATES.length;
 
-/* ---------- 承認トレイ(Notion とデモをまとめて扱う) ---------- */
+/* ---------- 承認トレイ(データベースとデモをまとめて扱う) ---------- */
 
 export type TrayState = '承認待ち' | '修正依頼' | '承認' | '差し戻し' | '対応済み';
 export type TrayHistory = { by: 'ceo' | 'agent'; title: string; lines: string[] };
@@ -239,7 +239,7 @@ export type TrayItem = ApprovalItem & {
   size?: string;
   instruction?: string;
   history: TrayHistory[];
-  /** Notionのページ(デモの依頼には無い) */
+  /** 外部のページのURL(移行前のNotionの依頼だけ。新しい依頼には無い) */
   notionUrl?: string;
   createdAt?: string;
   demo: boolean;
@@ -247,13 +247,13 @@ export type TrayItem = ApprovalItem & {
   detailError?: string;
 };
 
-export type TrayMode = 'notion' | 'demo' | 'local' | 'error';
+export type TrayMode = 'db' | 'demo' | 'local' | 'error';
 export type Tray = {
   mode: TrayMode;
   items: TrayItem[];
   missing?: string[];
   error?: string;
-  /** microCMSの管理画面のURLと、承認時に入稿できるか(Notionにつながっているときだけ) */
+  /** microCMSの管理画面のURLと、承認時に入稿できるか(データベースにつながっているときだけ) */
   cms?: { base: string; writable: boolean };
 };
 
@@ -275,7 +275,7 @@ function demoTray(s: Settings): TrayItem[] {
     const x = d[it.id];
     return {
       ...it,
-      // 本物の依頼と取り違えないよう、件名の頭にも【デモ】を付ける(デモの記事にコメントしても、Notionには届かない)
+      // 本物の依頼と取り違えないよう、件名の頭にも【デモ】を付ける(デモの記事にコメントしても、データベースには届かない)
       title: it.title.startsWith('【デモ】') ? it.title : `【デモ】${it.title}`,
       state: x ? LOCAL_STATE[x.state] : '承認待ち',
       round: x?.round ?? 0,
@@ -287,7 +287,7 @@ function demoTray(s: Settings): TrayItem[] {
   });
 }
 
-/** https のURLだけ通す(Notionに書かれた javascript: などをリンクにしない) */
+/** https のURLだけ通す(データベースに書かれた javascript: などをリンクにしない) */
 export const safeUrl = (u: unknown) => {
   try {
     const url = new URL(String(u));
@@ -297,8 +297,8 @@ export const safeUrl = (u: unknown) => {
   }
 };
 
-/** Notionの依頼(サーバーの応答)を、画面で使う形にそろえる。本文のJSONは信用せず、使う項目だけ型を確かめて拾う */
-function fromNotion(x: any): TrayItem {
+/** データベースの依頼(サーバーの応答)を、画面で使う形にそろえる。本文のJSONは信用せず、使う項目だけ型を確かめて拾う */
+function fromServer(x: any): TrayItem {
   const d = x.detail && typeof x.detail === 'object' ? x.detail : {};
   const str = (v: unknown) => (typeof v === 'string' ? v : '');
   const arr = (v: unknown) => (Array.isArray(v) ? v : []);
@@ -357,13 +357,13 @@ function fromNotion(x: any): TrayItem {
   };
 }
 
-/** Notionのページid(32文字)。デモの依頼は null */
+/** 依頼のid(32文字)。デモの依頼は null */
 export const notionId = (it: TrayItem) => (it.demo ? null : it.id.replace(/^ap-/, ''));
 
 /**
  * 承認トレイを読む。
- * 実データモードでは Notion。未接続ならデモの依頼(DEMOと明示)に切り替え、判断はこのブラウザに保存する。
- * bodies=false は件数だけ欲しいとき(ナビのバッジ・ダッシュボード)。Notionで本文を読む回数を減らす。
+ * 実データモードではデータベース(D1)。未接続ならデモの依頼(DEMOと明示)に切り替え、判断はこのブラウザに保存する。
+ * bodies=false は件数だけ欲しいとき(ナビのバッジ・ダッシュボード)。本文を読む量を減らす。
  */
 export async function loadTray(s: Settings, bodies = true): Promise<Tray> {
   if (!s.useReal) return { mode: 'demo', items: demoTray(s) };
@@ -375,8 +375,8 @@ export async function loadTray(s: Settings, bodies = true): Promise<Tray> {
     if (j.configured === false) return { mode: 'local', items: demoTray(s), missing: j.missing };
     if (!j.ok) return { mode: 'error', items: [], error: j.error ?? '読み込めませんでした' };
     return {
-      mode: 'notion',
-      items: (j.items ?? []).map(fromNotion).filter((x: TrayItem) => x.id !== 'ap-'),
+      mode: 'db',
+      items: (j.items ?? []).map(fromServer).filter((x: TrayItem) => x.id !== 'ap-'),
       cms: j.cms ? { base: safeUrl(j.cms.base).replace(/\/$/, ''), writable: !!j.cms.writable } : undefined,
     };
   } catch {
@@ -384,7 +384,7 @@ export async function loadTray(s: Settings, bodies = true): Promise<Tray> {
   }
 }
 
-/** 判断を送る。Notionの依頼はNotionへ、デモの依頼はこのブラウザへ */
+/** 判断を送る。データベースの依頼はデータベースへ、デモの依頼はこのブラウザへ */
 export async function sendDecision(it: TrayItem, input: DecisionInput): Promise<{ ok: boolean; error?: string; cms?: { editUrl: string; dropped: string[] } }> {
   const id = notionId(it);
   if (!id) {
@@ -427,8 +427,8 @@ export const previewUrl = (d: ApprovalDetail) =>
     : '';
 
 /**
- * Notionが未接続のときに、Claudeへそのまま貼れる依頼文。
- * (Notionにつながっていれば、Claudeは承認トレイから直接読むので要らない)
+ * データベースが未接続のときに、Claudeへそのまま貼れる依頼文。
+ * (データベースにつながっていれば、Claudeは承認トレイから直接読むので要らない)
  */
 export function instructionText(it: TrayItem, input: DecisionInput) {
   const head = { approve: '承認します', reject: '差し戻します', revise: `修正を依頼します(${input.size ?? '小さな修正'})`, reopen: '判断を取り消します' }[

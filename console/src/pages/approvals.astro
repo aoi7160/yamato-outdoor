@@ -4,7 +4,7 @@
  *
  * 判断は4つ:承認 / 修正を依頼(小さな修正・大きな修正)/ 差し戻し / 取り消し。
  * 修正依頼には、全体への指示と「この箇所をこう直して」を何件でも付けられる。
- * Notionの「承認トレイ」につながっていれば判断はNotionに書き戻され、次にClaudeが処理するときに読む。
+ * データベース(D1)の承認トレイにつながっていれば判断はデータベースに書き戻され、次にClaudeが処理するときに読む。
  * つながっていなければデモの依頼を出し、判断はこのブラウザにだけ保存する(Claudeに渡す依頼文をコピーできる)。
  */
 import Base from '../layouts/Base.astro';
@@ -62,12 +62,12 @@ import { agentsForClient } from '../lib/org';
 
     function setNote() {
       const sel = '<span class="chip chip--demo">DEMO</span>';
-      if (tray.mode === 'notion')
-        noteEl.innerHTML = `<span class="chip chip--real">Notion</span> 各部がNotionの「承認トレイ」に積んだ依頼です。判断はNotionに書き戻され、<strong>次にClaudeが承認トレイを処理するときに実行・修正されます</strong>(押した瞬間に公開されるわけではありません)。`;
+      if (tray.mode === 'db')
+        noteEl.innerHTML = `<span class="chip chip--real">D1</span> 各部がデータベース(D1)の承認トレイに積んだ依頼です。判断はデータベースに書き戻され、<strong>次にClaudeが承認トレイを処理するときに実行・修正されます</strong>(押した瞬間に公開されるわけではありません)。`;
       else if (tray.mode === 'demo')
         noteEl.innerHTML = `${sel} デモモードです。依頼はイメージで、判断はこのブラウザにだけ保存されます。件数は「設定 → 承認依頼」で変えられます。`;
       else if (tray.mode === 'local')
-        noteEl.innerHTML = `${sel} Notionの承認トレイがまだつながっていないので、デモの依頼を出しています${
+        noteEl.innerHTML = `${sel} データベース(D1)の承認トレイがまだつながっていないので、デモの依頼を出しています${
           tray.missing?.length ? `(足りない環境変数:${tray.missing.map(esc).join('・')})` : tray.error ? `(${esc(tray.error)})` : ''
         }。ここでの判断はこのブラウザにだけ保存され、AIには届きません。つなぎ方は SETUP.md の手順11。`;
       else noteEl.innerHTML = `<span class="chip chip--status-standby">読み込み失敗</span> ${esc(tray.error ?? '')}`;
@@ -155,7 +155,7 @@ import { agentsForClient } from '../lib/org';
           ${local ? '<button type="button" class="btn" data-copy>Claudeに渡す依頼文をコピー</button>' : ''}
           <button type="button" class="btn" data-cancel>やめる</button>
         </div>
-        ${local ? '<p class="note">Notionが未接続のため、この依頼はこのブラウザにだけ保存されます。AIに届けるには、依頼文をコピーしてClaudeに貼ってください。</p>' : ''}
+        ${local ? '<p class="note">データベースが未接続のため、この依頼はこのブラウザにだけ保存されます。AIに届けるには、依頼文をコピーしてClaudeに貼ってください。</p>' : ''}
       </form>`;
     }
 
@@ -267,7 +267,7 @@ import { agentsForClient } from '../lib/org';
     }
 
     function updateBadge() {
-      const n = tray.mode === 'notion' || tray.mode === 'demo' ? tray.items.filter((x) => x.state === '承認待ち').length : 0;
+      const n = tray.mode === 'db' || tray.mode === 'demo' ? tray.items.filter((x) => x.state === '承認待ち').length : 0;
       const badge = document.querySelector<HTMLElement>('[data-pending-badge]');
       if (badge) {
         badge.textContent = String(n);
@@ -291,7 +291,7 @@ import { agentsForClient } from '../lib/org';
       const open = new Set([...root.querySelectorAll<HTMLDetailsElement>('details[open]')].map((x) => x.dataset.detail ?? ''));
       toast(
         { approve: '承認しました', reject: '差し戻しました', revise: '修正依頼を送りました', reopen: '判断を取り消しました' }[input.action] +
-          (it.demo ? '(このブラウザに保存)' : '(Notionに記録)'),
+          (it.demo ? '(このブラウザに保存)' : '(データベースに記録)'),
       );
       await reload(open);
     }

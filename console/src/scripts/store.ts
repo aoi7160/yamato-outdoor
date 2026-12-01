@@ -57,7 +57,7 @@ export const resetSettings = () => {
 
 /* ---------- 承認トレイ ---------- */
 
-/** このブラウザに保存する判断(デモの依頼と、Notionが未接続のとき)。Notionにつながっていれば、判断はNotionに書く */
+/** このブラウザに保存する判断(デモの依頼と、データベースが未接続のとき)。データベースにつながっていれば、判断はデータベースに書く */
 export type Decision = {
   state: 'approved' | 'rejected' | 'revise';
   at: string;

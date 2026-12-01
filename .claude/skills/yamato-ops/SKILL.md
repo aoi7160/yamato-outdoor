@@ -1,6 +1,6 @@
 ---
 name: yamato-ops
-description: YAMATO OUTDOORの「運営の時間割」。朝の定例・夜の日報・週次・月次のどれかを指定すると、その時間に動く部のスキル(yamato-<部>)を順番に実行し、Notionの日報に各部の報告をまとめる。定期実行(scheduled tasks)から「/yamato-ops morning」のように呼ばれる。手動で「朝の定例を回して」「週次を回して」と頼まれたときも使う。
+description: YAMATO OUTDOORの「運営の時間割」。朝の定例・夜の日報・週次・月次のどれかを指定すると、その時間に動く部のスキル(yamato-<部>)を順番に実行し、BASE CAMPの日報(Cloudflare D1)に各部の報告をまとめる。定期実行(scheduled tasks)から「/yamato-ops morning」のように呼ばれる。手動で「朝の定例を回して」「週次を回して」と頼まれたときも使う。
 ---
 
 # 運営の時間割(社長室・経営企画が進行役)
@@ -12,10 +12,10 @@ description: YAMATO OUTDOORの「運営の時間割」。朝の定例・夜の�
 1. 作業ディレクトリに `aoi7160/yamato-outdoor` が無ければ、add_repo で追加してクローンする。
    非公開の `aoi7160/yamato-outdoor-editorial` も、使う部があれば同じ階層にクローンする
 2. `CLAUDE.md` と `.claude/skills/yamato-ops/STANDARDS.md`(全部署の共通基準)を読む
-3. Notion「YAMATO BASE CAMP」を検索して開き、「日報・週報」「承認トレイ」「案件台帳」の場所を確かめる。
-   **Notionにつながっていなければ、ここで止めて「Notionにつながっていないため実行できませんでした」と報告する**
-4. 「日報・週報」に今日(日本時間)のページ `YYYY-MM-DD 日報`(種類:日報・状態:未読・日付:今日)が無ければ作る。
-   本文に見出し2「各部の報告」を置いておく
+3. BASE CAMPのデータベース(Cloudflare D1)につながるか確かめる:`node .claude/skills/yamato-ops/basecamp.mjs init`(表をそろえる。何度実行してもよい)のあと `node .claude/skills/yamato-ops/basecamp.mjs tray list --state 承認待ち`。
+   **つながらなければ、ここで止めて「BASE CAMPのデータベースにつながっていないため実行できませんでした」と報告する**(YAMATO OUTDOORではNotionを使わない)
+4. 各部は自分の節を `node .claude/skills/yamato-ops/basecamp.mjs report append <今日の日付> <節.md>` で今日(日本時間)の日報に足す。
+   日報の行が無ければ、この道具が最初の追記のときに作る(タイトル `YYYY-MM-DD 日報`、本文の頭に「## 各部の報告」)
 
 ## 1. 時間割
 
@@ -74,7 +74,7 @@ description: YAMATO OUTDOORの「運営の時間割」。朝の定例・夜の�
 
 ## 2. 締め
 
-1. 日報のページの「各部の報告」に、この回で動いた部の節がそろっているか確かめる(無い部は「未実行:理由」)
+1. `basecamp.mjs report get <今日の日付>` で、この回で動いた部の節がそろっているか確かめる(無い部は「未実行:理由」を追記)
 2. 承認トレイに積んだもの(件名)を日報の「各部の報告」の最後に箇条書きで足す
 3. 最後に、日本語で3行以内で報告する:動いた部の数 / 積んだ承認依頼の数 / CEOに決めてほしいこと(あれば)
 

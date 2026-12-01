@@ -162,7 +162,7 @@ const KIND_CHIP = { live: '', csv: 'chip--status-standby', mcp: 'chip--status-ac
       }
     }
     const escapeHtml = (s: string) => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
-    /** 承認トレイ(Notion)は連携の一覧とは別の口(/api/approvals)なので、ここで確かめる */
+    /** 承認トレイ(D1)は連携の一覧とは別の口(/api/approvals)なので、ここで確かめる */
     async function checkTray() {
       const cell = document.querySelector('[data-connector="approvals"] [data-connector-state]');
       if (!cell) return;

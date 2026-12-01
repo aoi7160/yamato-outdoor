@@ -140,7 +140,7 @@ CEOが判断するのはここだけ。L2(公開・外部送信・お金が動�
 | 詳細 | 「詳細を見る」で、対象のページ(公開中の記事・下書きプレビュー・PR)へのリンク、変更点、本文の変更前/変更後、納品物の画像、メールの文面をその場で確かめられる。変更前/変更後の各ブロックの「この箇所に指示」から、その箇所への修正指示を書ける。ダッシュボードの「承認依頼」の報告を押すと、その依頼の詳細が開いた状態で飛ぶ(`/approvals/#<id>`) |
 | 履歴 | CEOの判断と、部(Claude)の対応が、依頼ごとに会話のように並ぶ |
 
-依頼の置き場所はNotionの「承認トレイ」データベース(11章)。Notionが未接続のときと、デモモードのときは
+依頼の置き場所はBASE CAMPのデータベース(Cloudflare D1)の承認トレイ(11章)。データベースが未接続のときと、デモモードのときは
 デモの依頼(`src/scripts/approvals.ts` の `TEMPLATES`)を出し、判断はこのブラウザにだけ保存する
 (このときは「Claudeに渡す依頼文をコピー」で、修正依頼をClaudeに貼れる)。
 
@@ -293,7 +293,7 @@ type ConsoleEvent = {
 |---|---|---|
 | **0. 定義**(いま) | `ORG.md` / `agents/*.md` / このファイル | CEOがOKを出す |
 | **1. デモ**(済) | Astroで 1-1〜1-4・設定・データ取り込み。`agents/*.md` を読んで描画、台本(3章)を再生 | スマホとPCで60fps前後(実測:idle 61 / スクロール 59〜60)、部の追加がファイル1枚で反映される |
-| **2. 実データ**(一部済) | 済:GA4・Search Console・PageSpeed・microCMS・GitHub・Clarity・BingのAPI連携(10章)。残り:各部の定例をRoutine(Claude Codeの定期実行)にし、Notion(日報)・Googleカレンダー(MCP)も使ってイベントを書かせる。CSVの保存先をAccessの内側(KV/R2)へ。**イベントや売上は公開リポジトリにコミットしない** | 「DEMO」バッジが消える |
+| **2. 実データ**(一部済) | 済:GA4・Search Console・PageSpeed・microCMS・GitHub・Clarity・BingのAPI連携(10章)。残り:各部の定例をRoutine(Claude Codeの定期実行)にし、BASE CAMPのデータベース(D1。日報)・Googleカレンダー(MCP)も使ってイベントを書かせる。CSVの保存先をAccessの内側(KV/R2)へ。**イベントや売上は公開リポジトリにコミットしない** | 「DEMO」バッジが消える |
 | **3. 実行** | 承認トレイの承認で、実際の公開・マージ・投稿の処理を起動する | CEOがスマホから承認して記事が公開される |
 
 Phase 2以降で `agents/*.md` をClaude Codeのサブエージェント定義(`.claude/agents/`)に変換して、
@@ -416,16 +416,16 @@ APIの提供状況は変わりやすい。出たら `src/lib/sources.ts` を書�
 | LINE公式アカウント | API | 友だち数 | LINEの開設 |
 | Instagram | API | フォロワー・保存・リーチ | プロアカウント＋Facebookページ |
 | X | API | フォロワー・インプレッション | 有料。SNS部の稼働後に判断 |
-| Slack | MCP(Claudeに接続済み) | 日報の通知 | Notionで足りなければ |
+| Slack | MCP(Claudeに接続済み) | 日報の通知 | BASE CAMPの日報で足りなければ |
 
-見送り:Ahrefs(有料のため。2026-10)。Notion・Googleカレンダーは「Claude経由」でつなぐ(`SETUP.md` 手順9・10)。
+見送り:Ahrefs(有料のため。2026-10)。Googleカレンダーは「Claude経由」でつなぐ(`SETUP.md` 手順10)。Notionは使わない(2026-12-01)。
 
 ### 10-4. Claude経由の書き込み先
 
 | 先 | 場所 | 中身 |
 |---|---|---|
-| Notion | ワークスペース「YAMATO OUTDOOR」→ ページ「YAMATO BASE CAMP」→ データベース「日報・週報」(data source `collection://e0c28f6f-7f0a-49cd-ba50-e5d98e871da2`) | 経営企画の日報(毎日)・週報(月曜)。プロパティ:タイトル(`YYYY-MM-DD 日報`)・日付・種類・状態(未読/確認済み)・売上合計・アフィリエイト・SUZURI・PV・soft CV・公開・更新・検索クリック(7日)・決めてほしいこと・明日の優先3つ。**数字は実データだけ。デモ値は書かない** |
-| Googleカレンダー | メインのアカウントの「YAMATO BASE CAMP」カレンダー(Claudeにつないでいるアカウントに「予定の変更」で共有) | 需要の山(終日・オレンジ)・公開の目安(山の6週間前・赤)・編集会議(毎週月曜10:00・緑)・公開予定日。カレンダーIDはNotionの「YAMATO BASE CAMP」ページに控えてある(公開リポジトリには書かない) |
+| BASE CAMPのデータベース(D1) | `reports` 表(`node .claude/skills/yamato-ops/basecamp.mjs report …`) | 経営企画の日報(毎日)・週報(月曜)・月次。列:日付・種類・状態(未読/確認済み)・metrics(売上合計・アフィリエイト・SUZURI・PV・soft CV・公開・更新・検索クリック)・決めてほしいこと・明日の優先3つ・本文。**数字は実データだけ。デモ値は書かない** |
+| Googleカレンダー | メインのアカウントの「YAMATO BASE CAMP」カレンダー(Claudeにつないでいるアカウントに「予定の変更」で共有) | 需要の山(終日・オレンジ)・公開の目安(山の6週間前・赤)・編集会議(毎週月曜10:00・緑)・公開予定日。カレンダーIDはBASE CAMPのメモ(カテゴリ「連携先のメモ」)に控えてある(公開リポジトリには書かない) |
 
 ### 10-3. 連携を足す手順
 
@@ -437,35 +437,36 @@ APIの提供状況は変わりやすい。出たら `src/lib/sources.ts` を書�
 
 ---
 
-## 11. 承認トレイ(Notion)— 依頼を積む・判断を読む
+## 11. 承認トレイ(Cloudflare D1)— 依頼を積む・判断を読む
 
 ```
-各部(Claude)── Notionコネクタ ──▶ Notion「YAMATO BASE CAMP」→「承認トレイ」DB ◀── server/notion.js ── BASE CAMP(CEO)
-                 ① 依頼を積む                                                         ② 承認 / 修正依頼 / 差し戻し を書き戻す
+各部(Claude)── basecamp.mjs(D1のHTTP API)──▶ D1「yamato-basecamp」の approvals 表 ◀── server/db.js ── BASE CAMP(CEO)
+                 ① 依頼を積む                                                                ② 承認 / 修正依頼 / 差し戻し を書き戻す
                  ③ 判断を読んで、実行する・直してもう一度積む
 ```
 
-- コンソールは `GET /api/approvals` で一覧を読み、`POST /api/approvals/<id>` で判断を書き戻す(`server/notion.js`)。
+- YAMATO OUTDOORではNotionを使わない(2026-12-01 CEOの方針)。表は用途ごとに分ける:approvals(承認トレイ)・reports(日報・週報・月次)・deals(案件台帳)・memos(メモ)。定義は `server/schema.js`
+- コンソールは `GET /api/approvals` で一覧を読み、`POST /api/approvals/<id>` で判断を書き戻す(`server/db.js`)。
   書き込みはAccessの検証に加えて、同じオリジンからの `X-BaseCamp: 1` 付きの要求だけ受け付ける。
-  書き戻せるのは「承認トレイ」データベースのページだけ(インテグレーションが見られる別のページは書き換えない)。
-- 環境変数:`NOTION_TOKEN`(シークレット)・`NOTION_APPROVALS_DB`(データベースのURLかID)。手順は `SETUP.md` の手順11。
-- **押した瞬間には何も公開されない。** 判断はNotionに残り、次にClaudeが承認トレイを処理するときに実行・修正される。
+- D1は `wrangler.jsonc` の `d1_databases`(バインディング `DB`)。初回のデプロイで自動で作られ、表も自動でそろう。手順は `SETUP.md` の手順11
+- Claude(各部)は `node .claude/skills/yamato-ops/basecamp.mjs`(`tray list / get / add / respond`)で読み書きする。Cloudflareのトークンは環境「YAMATO OUTDOOR」のネットワークシークレット
+- **押した瞬間には何も公開されない。** 判断はデータベースに残り、次にClaudeが承認トレイを処理するときに実行・修正される。
 
 ### 11-1. 依頼の積み方(Claudeが書くとき)
 
-1ページ = 1依頼。プロパティ:
+1行 = 1依頼。依頼のJSONを作って `node .claude/skills/yamato-ops/basecamp.mjs tray add <依頼.json>` で積む:
 
-| プロパティ | 書くこと |
+| キー | 書くこと |
 |---|---|
-| 件名 | 何を承認してほしいか(「〜を公開」「〜をmainにマージ」) |
-| 状態 | `承認待ち` で積む |
-| 依頼元 | 部のid(`agents/<id>.md` の `id`。例 `editorial`) |
-| 種類 | 記事公開 / リライト / 企画 / mainへのマージ / リンク差し替え / グッズ登録 / SNS投稿 / 外部への連絡 / 納品物の確認 |
-| 根拠 | 1行に1つ。**数字には出どころと時点**を添える |
-| 承認すると | 承認されたら、次の処理で何をするか |
-| 要約 | 何を・なぜ(1〜2文) |
+| title | 何を承認してほしいか(「〜を公開」「〜をmainにマージ」) |
+| from | 部のid(`agents/<id>.md` の `id`。例 `editorial`) |
+| type | 記事公開 / リライト / 企画 / mainへのマージ / リンク差し替え / グッズ登録 / SNS投稿 / 外部への連絡 / 納品物の確認 |
+| basis | 配列で1つずつ。**数字には出どころと時点**を添える |
+| effect | 承認されたら、次の処理で何をするか |
+| summary | 何を・なぜ(1〜2文) |
+| note | 「対応(日時)初回」の1行目(任意) |
 
-本文には、`json` のコードブロックを**1つだけ**置く(コンソールはここを読んで「詳細」を組み立てる):
+状態は `承認待ち` で積まれる。`detail` に本文のJSONを入れる(コンソールはここを読んで「詳細」を組み立てる):
 
 ```json
 {

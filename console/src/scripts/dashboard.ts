@@ -32,7 +32,7 @@ export async function startDashboard() {
   if (initial) initial.textContent = s.ceoName.slice(0, 3).toUpperCase();
   setText('[data-member-count]', String(visible.length + 1));
 
-  // 承認待ち(承認トレイと同じ数え方)。実データモードではNotionの承認トレイの件数(実データが届いてから数える)
+  // 承認待ち(承認トレイと同じ数え方)。実データモードではデータベース(D1)の承認トレイの件数(実データが届いてから数える)
   const decisions = loadDecisions();
   let pending = s.useReal ? 0 : approvalItems(s).filter((a) => !decisions[a.id]).length;
   setText('[data-pending]', s.useReal ? '—' : String(pending));
@@ -75,7 +75,7 @@ export async function startDashboard() {
     const onLive = (st: RealState) => {
       live = st;
       updateModeChip();
-      // 承認トレイ(Notion)の件数。未接続なら「—」
+      // 承認トレイ(D1)の件数。未接続なら「—」
       if (st.extra.tray) {
         pending = st.extra.tray.items.filter((x) => x.state === '承認待ち').length;
         setText('[data-pending]', st.extra.tray.configured && !st.extra.tray.error ? String(pending) : '—');

@@ -90,12 +90,12 @@ export const CONNECTORS: Connector[] = [
   },
   {
     id: 'approvals',
-    name: 'Notion(承認トレイ)',
+    name: 'Cloudflare D1(承認トレイ・日報・案件台帳・メモ)',
     kind: 'live',
     method: 'API',
-    feeds: '全部:各部が積んだ依頼の一覧と、CEOの判断(承認・修正依頼・差し戻し)の書き戻し',
-    needs: '無料。NOTION_TOKEN(Notionのインテグレーション)と NOTION_APPROVALS_DB',
-    setup: '手順11 Notionの承認トレイ',
+    feeds: '全部:各部が積んだ依頼の一覧と、CEOの判断(承認・修正依頼・差し戻し)の書き戻し。日報・案件台帳・メモも同じデータベースに置く',
+    needs: '無料枠で足りる。wrangler.jsonc の d1_databases(初回のデプロイで自動で作られる)。設定は不要',
+    setup: '手順11 データベース(D1)',
   },
   {
     id: 'asp',
@@ -183,15 +183,6 @@ export const CONNECTORS: Connector[] = [
     needs: 'APIは有料。費用に見合うかはSNS部の稼働後に判断',
   },
   {
-    id: 'notion',
-    name: 'Notion',
-    kind: 'mcp',
-    method: 'MCP',
-    feeds: '経営企画:日報・週次レポートの置き場所(BASE CAMPのページ)/ 各部:承認トレイに依頼を積む・CEOの判断を読む',
-    needs: 'Claude側のコネクタ。YAMATO OUTDOOR ワークスペースの「YAMATO BASE CAMP」→「日報・週報」「承認トレイ」に書く(2026-10 つないだ)',
-    setup: '手順9 Notion',
-  },
-  {
     id: 'calendar',
     name: 'Googleカレンダー → TimeTree',
     kind: 'mcp',
@@ -206,7 +197,7 @@ export const CONNECTORS: Connector[] = [
     kind: 'candidate',
     method: 'MCP',
     feeds: '経営企画:日報の通知',
-    needs: 'Claudeに接続済み。Notionで足りなければ追加',
+    needs: 'Claudeに接続済み。日報はBASE CAMP(D1)で足りなければ追加',
   },
 
 ];

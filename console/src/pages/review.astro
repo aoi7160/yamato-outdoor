@@ -3,10 +3,10 @@
  * 記事レビュー。部(Claude)が書いた記事の全文を読み、Googleドキュメントのコメント・提案モードのように、
  * 選んだ箇所に「コメント」か「修正案」を付けて、まとめて修正依頼として返す。
  *
- * - 記事は承認トレイの依頼(Notion)の本文の article(src/scripts/approvals.ts の DraftArticle)
+ * - 記事は承認トレイの依頼(D1)の本文の article(src/scripts/approvals.ts の DraftArticle)
  * - 【要実測:…】【要確認:…】【体験を入れる:…】は、CEOの体験や確認が要る箇所。色を付けて一覧にする
  * - 書きかけのコメントはこのブラウザに保存する(送るまで消えない)
- * - 送ると承認トレイの「修正依頼」になり、箇所(引用)ごとの指示としてNotionに残る。Claudeはそれを読んで直す
+ * - 送ると承認トレイの「修正依頼」になり、箇所(引用)ごとの指示としてデータベースに残る。Claudeはそれを読んで直す
  */
 import Base from '../layouts/Base.astro';
 import { agentsForClient } from '../lib/org';
@@ -322,7 +322,7 @@ import { agentsForClient } from '../lib/org';
         window.open(r.cms.editUrl, '_blank', 'noopener');
         if (r.cms.dropped.length) alert(`microCMSに下書きとして入稿しました。次の項目は入らなかったので、microCMSで入れてください:\n${r.cms.dropped.join('\n')}`);
       }
-      toast({ approve: '承認しました', reject: '差し戻しました', revise: '修正依頼を送りました' }[action] + (item.demo ? '(このブラウザに保存)' : '(Notionに記録)'));
+      toast({ approve: '承認しました', reject: '差し戻しました', revise: '修正依頼を送りました' }[action] + (item.demo ? '(このブラウザに保存)' : '(データベースに記録)'));
       setTimeout(() => (location.href = `/approvals/#${encodeURIComponent(item!.id)}`), 1200);
     }
 
@@ -358,7 +358,7 @@ import { agentsForClient } from '../lib/org';
       }
       $('[data-review-title]').textContent = item.title;
       $('[data-review-note]').innerHTML =
-        tray.mode === 'notion'
+        tray.mode === 'db'
           ? '本文を選択して「コメント」か「修正案」を付け、右の「コメントを送る」でまとめて返します。Claudeは次に承認トレイを処理するとき、箇所ごとに直します。'
           : '<span class="chip chip--demo">DEMO</span> デモの記事です。コメントはこのブラウザにだけ保存されます。';
       $('[data-review]').hidden = false;
@@ -368,7 +368,7 @@ import { agentsForClient } from '../lib/org';
       if (tray.cms?.writable) $('[data-approve]').textContent = '承認してmicroCMSに下書き入稿';
       $('[data-approve-note]').textContent = tray.cms?.writable
         ? '承認すると、この記事をmicroCMSに「下書き」として入れ、編集画面を開きます。公開はmicroCMSで押してください。'
-        : tray.mode === 'notion'
+        : tray.mode === 'db'
           ? 'microCMSへの入稿はまだ設定されていません(SETUP.md 手順12)。承認すると、次にClaudeが承認トレイを処理するときに入稿します。'
           : '';
       load();
