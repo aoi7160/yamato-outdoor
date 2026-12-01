@@ -118,7 +118,7 @@ description: データ分析部(YAMATO OUTDOOR)の専門スキル。GA4・Search
 3. 「動いた数字」(先週比±30%以上・週100以上)を分解して書く(3-5)
 4. 記事別の表と、「伸びている・落ちている」の判定(`templates.md` 3章)。判定は企画・編集会議部とSEO部へ
 5. 3-2の段階で厚く出す数字(いまは段階0の先行指標。`metrics.md` 5章)を必ず入れる
-6. 週報のページの見出し2「データ分析部の週次」に書き、日報の自分の節に要点を4行で書く
+6. 週報(`report append <週の月曜の日付> <節.md> --kind 週報`)の見出し2「データ分析部の週次」に書き、日報の自分の節に要点を4行で書く
 
 ### 4-3. monthly(毎月1日。時間割の1番目)—— 月次の数字
 
@@ -167,8 +167,8 @@ L1でやり切ること:
 | 出力 | 場所 | 形 |
 |---|---|---|
 | 台帳(日次の数字の正) | 非公開リポジトリ `content/analytics/ledger.csv` | `templates.md` 1章 |
-| 日報の自分の節 | Notion「日報・週報」のその日のページ | `templates.md` 2章 |
-| 週次・月次 | Notion「日報・週報」の週報のページ | `templates.md` 3・4章 |
+| 日報の自分の節 | BASE CAMPの日報(D1の reports 表)のその日の行(`basecamp.mjs report append`) | `templates.md` 2章 |
+| 週次・月次 | BASE CAMPの週報・月次(reports 表の kind=週報・月次。`report append … --kind 週報`) | `templates.md` 3・4章 |
 | 記事の7日・30日のレポート | 非公開リポジトリ `content/analytics/articles/` | `templates.md` 5章 |
 | 異常値の速報 | 日報の自分の節の先頭 | `templates.md` 6章 |
 | 指標の定義 | このフォルダの `metrics.md` | `claude/*` ブランチで更新 |

@@ -1,8 +1,8 @@
 # 文書の型・データの取り方・出す前のチェックリスト(事業報告部)
 
-スキル `yamato-reporting` の参照ファイル。事業報告書・事業計画書は**Notionのページ**で作る
-(置き場所:「YAMATO BASE CAMP」→「日報・週報」の子ページ、または「事業報告」ページ)。
-PDFが要ると頼まれたときは、Notionの内容から `anthropic-skills:pdf` スキルで作る(専用のスクリプトは未実装)。
+スキル `yamato-reporting` の参照ファイル。事業報告書・事業計画書は**BASE CAMPのデータベース**に書く
+(置き場所:reports 表の kind=事業報告(社内版)・事業報告(対外)(対外版)・事業計画(清書)。日付は対象の期間の初日。`basecamp.mjs report append <日付> <文書.md> --kind 事業報告`)。
+PDFが要ると頼まれたときは、`basecamp.mjs report get` で取り出した本文から `anthropic-skills:pdf` スキルで作る(専用のスクリプトは未実装)。
 **金額・作業時間・写真・メンバーの氏名は公開リポジトリに書かない。**
 
 ---
@@ -27,7 +27,7 @@ PDFが要ると頼まれたときは、Notionの内容から `anthropic-skills:p
 | 作業時間(CEO) | | | | |
 | 時間あたり利益 | | | | |
 | 累計の営業利益 | | | | |
-出どころ:P&L台帳・作業時間ログ(Notion)/ 売上はデータ分析部の確定値(YYYY-MM-DD)
+出どころ:P&L台帳・作業時間ログ(BASE CAMPのD1の ledger・worklog 表)/ 売上はデータ分析部の確定値(YYYY-MM-DD)
 未取得の数字:<あれば、理由>
 
 ## 2. 計画との差(線を超えた科目だけ)
@@ -36,7 +36,7 @@ PDFが要ると頼まれたときは、Notionの内容から `anthropic-skills:p
 ## 3. 今月やったこと(活動の記録)
 - 公開・更新した記事:<本数とタイトル>(microCMSの公開記事・校閲部の日報)
 - サイト・コンソールの変更:<主なもの>(全ブランチ・Pull Request。未マージも「未マージ」と書いて載せる)
-- 登山:<回数・山名・目的>(登山記録DB。推測が残る行は「CEO確認待ち」)
+- 登山:<回数・山名・目的>(登山の記録・climbs 表。推測が残る行は「CEO確認待ち」)
 - 提携・配信・グッズ:<事実だけ>
 
 ## 4. 費用の内訳と、証憑
@@ -85,7 +85,7 @@ PDFが要ると頼まれたときは、Notionの内容から `anthropic-skills:p
 
 - 中身は経営企画の案のまま。この部がやるのは**清書と数字の整合だけ**(計画の数字がP&Lの科目と同じ定義か、足し算が合うか、実績の欄が台帳と一致するか)
 - 整合しない箇所は直さずに、経営企画に「<箇所>:<何と何が合わない>」と返す
-- 月次の計画値は、Notion「月次の締め」の「計画との差」の元になる表(科目×月)に写す
+- 月次の計画値(科目×月の表)は、各月の月次の締め(reports 表・kind=月次の締め)の本文に写し、「計画との差」の元にする
 
 ## 4. 出す前のチェックリスト
 
@@ -115,8 +115,8 @@ PDFが要ると頼まれたときは、Notionの内容から `anthropic-skills:p
 | コードの変更 | 公開リポジトリの全ブランチ | `git fetch --all` のあと `git log --all --since=<前月1日> --until=<当月1日> --format='%ad %d %s' --date=short`。マージ済みかは `git branch -r --merged origin/main` で分ける |
 | Pull Request | GitHub | `gh pr list --state all --search "updated:>=<前月1日>"`(つながらなければ「未取得」) |
 | 記事 | microCMSの公開記事・校閲部と制作部の日報の節 | 公開日・更新日が前月のもの |
-| 各部の出来事 | Notion「日報・週報」の前月のページ | 各部の節の「やったこと」と承認トレイの「対応済み」 |
-| 登山 | 登山記録DB | 前月の行。推測が残る行はCEOに確認 |
+| 各部の出来事 | BASE CAMPの日報・週報の前月の行(`basecamp.mjs sql "SELECT date, kind, body FROM reports WHERE date BETWEEN ? AND ?"`) | 各部の節の「やったこと」と承認トレイの「対応済み」 |
+| 登山 | 登山の記録(climbs 表) | 前月の行。推測が残る行はCEOに確認 |
 | 非公開の記録 | 非公開リポジトリ `yamato-outdoor-editorial` | 取材・実体験の追加(ファイルの追加だけ数える。中身は写さない) |
 
 公開リポジトリの `docs/roadmap.md` を含む `claude/media-roadmap-creation-*` ブランチは**読むだけ**(mainに入れない。CLAUDE.md)。

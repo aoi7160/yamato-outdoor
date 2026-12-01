@@ -195,8 +195,8 @@ Mission:挑戦の、ベースキャンプになる。
 
 ## 4. 承認トレイ(README 11-1)
 
-プロパティ:件名「<先方>へ<提案の型>の依頼を送る」/ 種類「外部への連絡」/ 依頼元 `partnership` /
-根拠(1行に1つ:スコア・組む理由・法務の確認日)/ 承認すると「CEOが<窓口>から文面を送る。返事はlog.mdに記録」/ 要約。
+依頼のJSONのキー:title「<先方>へ<提案の型>の依頼を送る」/ type「外部への連絡」/ from `partnership` /
+basis(配列で1つずつ:スコア・組む理由・法務の確認日)/ effect「CEOが<窓口>から文面を送る。返事はlog.mdに記録」/ summary。`basecamp.mjs tray add <依頼.json>` で積む。
 
 本文のJSON:
 

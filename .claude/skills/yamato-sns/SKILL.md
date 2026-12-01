@@ -21,7 +21,7 @@ description: SNS部(YAMATO OUTDOOR)の専門スキル。X・Instagram・Threads�
 4. `src/lib/site.ts` の `SOCIALS` を見て、**URLが入っている媒体があるか**でモードを決める
    - 全部空 → **準備モード**(いま。投稿しない・承認トレイに「SNS投稿」を積まない)
    - 1つでも入っている → その媒体だけ**稼働モード**
-5. Notion「YAMATO BASE CAMP」の「承認トレイ」を開く。**Notionにつながっていなければ、ここで止めて「Notionにつながっていないため未実行」とだけ返す**
+5. BASE CAMPの承認トレイを読む(`node .claude/skills/yamato-ops/basecamp.mjs tray list`)。**BASE CAMPのデータベースにつながらなければ、ここで止めて「BASE CAMPのデータベースにつながっていないため未実行」とだけ返す**
 6. 非公開リポジトリ `yamato-outdoor-editorial` の `content/sns/` を開く(運用設計書・投稿キュー・カレンダー。無ければ作る)
 
 ---
@@ -173,7 +173,7 @@ P1は「指名検索が起きにくい」「ブックマークしない」(`docs
 ### 4-2. 毎週月曜(weekly)—— 稼働モード(SOCIALSに入った媒体だけ)
 
 1. 4-1の2〜4を、稼働した媒体について行う
-2. 今週出す投稿をカレンダーから選び、**承認トレイに種類「SNS投稿」で1投稿1ページ**で積む(`templates.md` 6)。最初の1か月は週5ページまで(CEOが読み切れる量)
+2. 今週出す投稿をカレンダーから選び、**承認トレイに種類「SNS投稿」で1投稿1件**で積む(`templates.md` 6)。最初の1か月は週5件まで(CEOが読み切れる量)
 3. 画像が要る投稿は、日報の依頼に「クリエイティブ部:<投稿>の画像(サイズ・枚数・中身)」を書く(クリエイティブ部は翌週の制作キューで拾う)。画像のURLがそろうまで、その投稿は積まない
 4. 先週の分析(Social Insights):各媒体の反応は、媒体のインサイトの数字をCEOから受け取るか、APIの接続後に読む(**未接続なら「未取得」**)。SNSからのセッション・読了・soft CVはデータ分析部の数字。3-7で判断し、カレンダーの型の配分を直す
 5. 承認された投稿の結果を `content/sns/results/YYYY-Www.md` に記録する
@@ -214,8 +214,8 @@ P1は「指名検索が起きにくい」「ブックマークしない」(`docs
 | 投稿キュー(下書き) | 同 `content/sns/queue/<slug>.md`(記事ごと)・`content/sns/queue/topics/YYYY-MM-DD-<件名>.md`(記事以外) | `templates.md` 4 |
 | 週の投稿カレンダー | 同 `content/sns/calendar/YYYY-Www.md` | `templates.md` 5 |
 | トレンド・参考アカウントのメモ | 同 `content/sns/trends/` `content/sns/benchmarks/` | 話題・出典・使える型 |
-| 投稿の承認依頼(稼働モードだけ) | Notion「承認トレイ」種類「SNS投稿」 | `templates.md` 6 |
-| 報告 | Notion「日報・週報」→「各部の報告」→ 見出し3「SNS部」 | 4行まで(`templates.md` 7) |
+| 投稿の承認依頼(稼働モードだけ) | BASE CAMPの承認トレイ(`basecamp.mjs tray add`)種類「SNS投稿」 | `templates.md` 6 |
+| 報告 | BASE CAMPの日報(`basecamp.mjs report append`)→「各部の報告」→ 見出し3「SNS部」 | 4行まで(`templates.md` 7) |
 
 ## 7. 住み分け
 

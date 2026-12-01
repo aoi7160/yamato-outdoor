@@ -22,14 +22,15 @@ YAMATO以外の定期実行(名前が「YAMATO」で始まらないもの)は対
 ### 1-2. 定期実行ごとに要る接続(2026-11-01時点の見立て)
 
 接続の名前は list_triggers の `mcp_connections[].name` の表記。プロンプトと各部のスキルが使う道具から割り出した。
+BASE CAMPのデータベース(承認トレイ・日報。Cloudflare D1)は接続ではなく、定期実行が動く環境「YAMATO OUTDOOR」のネットワークシークレット(Cloudflareのトークン)でつながる。全件、要る(下の表では「環境」と書く)。
 
 | 定期実行 | 呼ぶもの | 要る接続 | 2026-11-01の実態 |
 |---|---|---|---|
-| YAMATO 朝の定例 | yamato-ops morning(分析・SEO・校閲・アフィリエイト・企画) | Notion / Google_Calendar(企画)/ Google_Drive(SEOがコンテンツマップを読むなら) | 接続なし。未実行(初回は11/2) |
-| YAMATO 夜の日報 | yamato-ops evening(事業報告・人事・経営企画) | Notion / Claude_Code_Remote(人事が list_triggers を読む) | 接続なし。未実行 |
-| YAMATO 週次 | yamato-ops weekly(9部) | Notion / Google_Drive / Google_Calendar / Claude_Code_Remote(人事) | 接続なし。未実行 |
-| YAMATO 月次 | yamato-ops monthly(6部) | Notion | 接続なし。未実行 |
-| YAMATO 記事の自動執筆 | write-article | Notion / Google_Drive | 接続なし。直近の回は約12秒で終了(空振り) |
+| YAMATO 朝の定例 | yamato-ops morning(分析・SEO・校閲・アフィリエイト・企画) | 環境 / Google_Calendar(企画)/ Google_Drive(SEOがコンテンツマップを読むなら) | 接続なし。未実行(初回は11/2) |
+| YAMATO 夜の日報 | yamato-ops evening(事業報告・人事・経営企画) | 環境 / Claude_Code_Remote(人事が list_triggers を読む) | 接続なし。未実行 |
+| YAMATO 週次 | yamato-ops weekly(9部) | 環境 / Google_Drive / Google_Calendar / Claude_Code_Remote(人事) | 接続なし。未実行 |
+| YAMATO 月次 | yamato-ops monthly(6部) | 環境 | 接続なし。未実行 |
+| YAMATO 記事の自動執筆 | write-article | 環境 / Google_Drive | 接続なし。直近の回は約12秒で終了(空振り) |
 
 リポジトリのクローン(add_repo)にも Claude_Code_Remote の道具を使う。fresh session にこの道具が最初から付くのか、接続として付ける必要があるのかは、
 初回の実行結果で確かめる(推測で「要らない」と書かない)。
@@ -39,7 +40,7 @@ YAMATO以外の定期実行(名前が「YAMATO」で始まらないもの)は対
 各部の `staff` の1行ずつ、次を順に問う。最初に「はい」になった行の state にする。
 
 1. `console/server/*.js` に、そのメンバーの仕事の処理があり、人の依頼なしに動くか → **auto**(B)
-2. そのメンバーの手順を含むスキルを呼ぶ定期実行があり、有効で、要る接続がそろい、直近2回の予定どおりの回で成果物(その部の日報の節・承認トレイのページ・コミット)が出ているか → **auto**(A)
+2. そのメンバーの手順を含むスキルを呼ぶ定期実行があり、有効で、要る接続がそろい、直近2回の予定どおりの回で成果物(その部の日報の節・承認トレイの依頼・コミット)が出ているか → **auto**(A)
 3. そのメンバーの手順が、実在するスキル・サブエージェントに書いてあるか → **on-call**
 4. どれでもない → **defined**(配置の案を必ず付ける)
 
@@ -48,7 +49,7 @@ YAMATO以外の定期実行(名前が「YAMATO」で始まらないもの)は対
 | 部の仕事 | 成果物 |
 |---|---|
 | 日報に報告する部(時間割の部すべて) | その日の `YYYY-MM-DD 日報` の「各部の報告」に、その部の見出し3があり、「未実行」以外が書いてある |
-| 承認トレイに積む仕事 | 「承認トレイ」に依頼元がその部のidで、その日に作られたページ |
+| 承認トレイに積む仕事 | 承認トレイに依頼元(from_dept)がその部のidで、その日に作られた依頼(`basecamp.mjs tray list`) |
 | リポジトリに書く仕事 | `claude/*` ブランチのコミット(非公開リポジトリを含む) |
 
 空振りの目安:開始から終了まで60秒未満で、上の成果物が無い。重い仕事(週次・記事の執筆)なら数分〜数十分かかるのが普通。
@@ -121,23 +122,23 @@ grep は入口にすぎない。語が違っても同じ作業なら重なり。
 
 ## 5. 承認トレイの型(配置の案・接続を付ける依頼)
 
-| プロパティ | 書くこと |
+| 項目(JSONのキー) | 書くこと |
 |---|---|
-| 件名 | `企画:<何をすると、誰が動くか>`(例:「企画:定期実行4件に接続を付け、時間割の24人を動かす」) |
-| 状態 | 承認待ち |
-| 依頼元 | `hr` |
-| 種類 | 企画 |
-| 根拠 | 1行に1つ:list_triggers で見た事実(名前・接続の有無・直近の回の秒数。確認日)/ 名簿の機械チェックの結果 / 動かないと困ること |
-| 承認すると | 誰が何をするか(例:「CEOが各定期実行の設定で Notion・Google Drive・Googleカレンダーの接続を付ける。人事部は次の2回の成果物を見て auto に上げる」) |
-| 要約 | 何を・なぜ(1〜2文) |
+| 件名(title) | `企画:<何をすると、誰が動くか>`(例:「企画:定期実行4件に接続を付け、時間割の24人を動かす」) |
+| 状態(state) | 承認待ち |
+| 依頼元(from) | `hr` |
+| 種類(type) | 企画 |
+| 根拠(basis) | 1行に1つ:list_triggers で見た事実(名前・接続の有無・直近の回の秒数。確認日)/ 名簿の機械チェックの結果 / 動かないと困ること |
+| 承認すると(effect) | 誰が何をするか(例:「CEOが各定期実行を環境「YAMATO OUTDOOR」で動かし、Google Drive・Googleカレンダーの接続を付ける。人事部は次の2回の成果物を見て auto に上げる」) |
+| 要約(summary) | 何を・なぜ(1〜2文) |
 
-本文の json(1つだけ):
+`detail` のJSON(1つだけ):
 
 ```json
 {
   "changes": [
-    "YAMATO 朝の定例:Notion・Google_Calendar を付ける",
-    "YAMATO 週次:Notion・Google_Drive・Google_Calendar を付ける",
+    "YAMATO 朝の定例:環境を YAMATO OUTDOOR にし、Google_Calendar を付ける",
+    "YAMATO 週次:環境を YAMATO OUTDOOR にし、Google_Drive・Google_Calendar を付ける",
     "承認後:人事部が成果物を2回確認したメンバーから auto に上げる"
   ],
   "diffs": [

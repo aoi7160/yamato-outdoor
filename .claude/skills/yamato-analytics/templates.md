@@ -18,7 +18,7 @@ date,metric,value,state,source,range,fetched_at,note
 - `state` は `速報` / `確定` / `未取得` / `未接続` / `取得失敗` / `母数不足` / `訂正`
 - 金額(アフィリエイト・SUZURI)もここに書いてよい(非公開リポジトリ)。**公開リポジトリには書かない**
 
-## 2. 日報の自分の節(Notion「日報・週報」のその日のページ。4行まで)
+## 2. 日報の自分の節(BASE CAMPの日報のその日の行に `basecamp.mjs report append` で足す。4行まで)
 
 ### 取れる日
 
@@ -40,10 +40,10 @@ date,metric,value,state,source,range,fetched_at,note
 - 依頼:CEO → 新しい鍵の作成と登録(承認トレイ「データ分析:鍵の作り直しのお願い」に手順)
 ```
 
-日報のプロパティ(PV・soft CV・検索クリック(7日)・公開・更新)は経営企画が転記する。**分析部の節に無い数字は転記されない**ので、
+日報の数字(`report set` の metrics:PV・soft CV・検索クリック(7日)・公開・更新)は経営企画が転記する。**分析部の節に無い数字は転記されない**ので、
 取れた数字は必ずこの節に書く。
 
-## 3. 週次(月曜。週報のページの見出し2「データ分析部の週次」)
+## 3. 週次(月曜。週報(reports 表の kind=週報)の本文の見出し2「データ分析部の週次」)
 
 ```markdown
 ## データ分析部の週次(10/27〜11/2。GSCは確定している 10/24〜10/30 PT)
@@ -136,9 +136,9 @@ date,metric,value,state,source,range,fetched_at,note
 
 ## 7. 鍵が無効なときのCEOへの依頼(日報の「依頼」に1行+手順は承認トレイに種類「企画」で1件。同じ依頼を重ねて積まない)
 
-| プロパティ | 書くこと |
+| 項目(JSONのキー) | 書くこと |
 |---|---|
-| 件名 | データ分析:GA4・Search Consoleの鍵の作り直しのお願い |
-| 根拠 | `fetch.mjs check` の結果:`invalid_grant: Invalid JWT Signature`(確認日時)。鍵が削除・無効化されている / 影響:PV・soft CV・検索クリックが未取得のまま |
-| 承認すると | (CEOの作業)`console/SETUP.md` 手順4の3で新しいJSONの鍵を作り、Cloudflareの `GOOGLE_SERVICE_ACCOUNT_JSON` と、Claudeの環境のシークレット `GA4_SA_KEY_B64`(JSONをbase64にしたもの)の**両方**を差し替える。あわせて `GA4_PROPERTY_ID` をClaudeの環境にも入れる → 次のmorningで分析部が `fetch.mjs check` で確認する |
-| 要約 | 鍵が無効で、日次・週次の数字が未取得になっている。新しい鍵が要る |
+| 件名(title) | データ分析:GA4・Search Consoleの鍵の作り直しのお願い |
+| 根拠(basis) | `fetch.mjs check` の結果:`invalid_grant: Invalid JWT Signature`(確認日時)。鍵が削除・無効化されている / 影響:PV・soft CV・検索クリックが未取得のまま |
+| 承認すると(effect) | (CEOの作業)`console/SETUP.md` 手順4の3で新しいJSONの鍵を作り、Cloudflareの `GOOGLE_SERVICE_ACCOUNT_JSON` と、Claudeの環境のシークレット `GA4_SA_KEY_B64`(JSONをbase64にしたもの)の**両方**を差し替える。あわせて `GA4_PROPERTY_ID` をClaudeの環境にも入れる → 次のmorningで分析部が `fetch.mjs check` で確認する |
+| 要約(summary) | 鍵が無効で、日次・週次の数字が未取得になっている。新しい鍵が要る |
