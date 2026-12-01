@@ -10,8 +10,8 @@ YAMATO OUTDOORの記事(本文は常体「だ・である」)向け。CEOが本�
   末尾に --json を付けると機械処理用の出力になる
 
 見るもの:
-  short    : 短い文(24字未満)が同じ段落で続く / 長い文の直後に短い言い切りが来る(畳みかけ)
-  long     : 100字を超える文(つなぎすぎ。意味の切れ目で2文に分ける)
+  para_long: PCで4行(全角約140字)を超える段落(改行して分ける。CEOの指示)
+  punchline: 段落の最後に置かれた、短い否定・断定の決めぜりふ(16字以下)
   keitai   : 常体の段落の中に混じった敬体(〜です。〜ます。)
   same_end : 同じ文末が3文続く
   noun_lead: 段落の頭が「名詞、名詞、名詞。」の羅列+体言止め
@@ -63,14 +63,13 @@ def check_paragraph(par):
     if not ss or par.startswith(SKIP_START) or re.match(r"^\d+\.", par) or len(par) < 12:
         return hits
     polite = sum(bool(POLITE_END.search(s)) for s in ss)
+    plain_len = len(re.sub(r"【[^】]*】", "", par))
+    if plain_len > 140:
+        hits.append(("para_long", f"{plain_len}字:{par[:40]}…"))
     for i, s in enumerate(ss):
-        n = len(s)
-        prev_long = i > 0 and len(ss[i - 1]) >= 40
-        next_short = i + 1 < len(ss) and len(ss[i + 1]) < 24
-        if n < 24 and (next_short or prev_long or (i == len(ss) - 1 and len(ss) >= 3)):
-            hits.append(("short", s))
-        if n > 100:
-            hits.append(("long", s))
+        # 文は短めでよい(CEOの方針)。段落の最後に置いた短い決めぜりふだけを候補にする
+        if i == len(ss) - 1 and len(ss) >= 3 and len(s) <= 16 and re.search(r"(ない|だ|る)。$", s):
+            hits.append(("punchline", s))
         if POLITE_END.search(s) and polite < len(ss) / 2:
             hits.append(("keitai", s))
         if len(re.findall(r"ので(?!は)", s)) >= 2:
