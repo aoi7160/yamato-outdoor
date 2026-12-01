@@ -207,27 +207,14 @@ const RULES = [
   },
   {
     key: 'length',
-    label: '一文の長さ',
-    doc: '1. 文体(一文の長さ)',
-    rule: '一文40〜80字が目安。100字を超えたら切る。短い文(24字未満)を3つ以上畳みかけない(AIっぽく読める。スキル yamato-humanize)。読点が3つ以上なら切る',
+    label: '段落の長さ',
+    doc: '1. 文体(段落)',
+    rule: 'PCで4行(全角約140字)を超える段落は改行して分ける。文の長さの決まりは無い(短めでよい)。読点が3つ以上続く文は切る',
     run: (a, p, ss) => {
-      const long = ss.filter((s) => zenLen(s) > 100).sort((x, y) => zenLen(y) - zenLen(x));
+      const longPars = p.paragraphs.map((x) => x.replace(/【[^】]*】/g, '')).filter((x) => zenLen(x) > 140);
       const commas = ss.filter((s) => (s.match(/、/g) ?? []).length >= 3);
-      // 段落ごとに、短い文が3つ以上続くところ(畳みかけ)を探す
-      const choppy = [];
-      for (const par of p.paragraphs) {
-        const ps = par.split(/(?<=[。？！])/).map((x) => x.trim()).filter(Boolean);
-        let run = [];
-        for (const s of ps) {
-          if (zenLen(s) < 24) run.push(s);
-          else run = [];
-          if (run.length === 3) choppy.push(run.join(''));
-        }
-      }
       return [
-        ...(long.length ? [`100字を超える文が${long.length}文(全${ss.length}文)。いちばん長いもの(${zenLen(long[0])}字):${long[0]}`] : []),
-        ...long.slice(1, 3).map((s) => `${zenLen(s)}字:${s}`),
-        ...(choppy.length ? [`短い文の畳みかけが${choppy.length}か所。例:${choppy[0]}`] : []),
+        ...(longPars.length ? [`140字を超える段落が${longPars.length}つ。例(${zenLen(longPars[0])}字):${longPars[0].slice(0, 40)}…`] : []),
         ...(commas.length ? [`読点が3つ以上の文が${commas.length}文。例:${commas[0]}`] : []),
       ];
     },
