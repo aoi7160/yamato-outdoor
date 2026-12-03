@@ -488,8 +488,18 @@ export async function diagnose(env) {
         const t = await googleToken(env, 'https://www.googleapis.com/auth/analytics.readonly');
         const res = await fetch(`https://analyticsadmin.googleapis.com/v1beta/properties/${ga4Prop(env)}/dataStreams`, { headers: { authorization: `Bearer ${t}` } });
         if (!res.ok) {
-          const x = explainGoogle(res.status, await readError(res), 'GA4 Admin API');
-          add('ga4_site', 'GA4のプロパティがYAMATOのものか', null, `確かめられません(${x.cause})`, 'Google Cloudで「Google Analytics Admin API」を有効にすると自動で確かめます(任意)');
+          // Admin APIが使えないときは、見られているページのパスで判定する(YAMATOのジャンルのURLがあればYAMATOのプロパティ)
+          const rep = await ga4Call(env, ':runReport', {
+            dateRanges: [{ startDate: '28daysAgo', endDate: 'yesterday' }],
+            dimensions: [{ name: 'pagePath' }],
+            metrics: [{ name: 'screenPageViews' }],
+            limit: 50,
+          }).catch(() => ({ rows: [] }));
+          const paths = (rep.rows ?? []).map((r) => dv(r, 0));
+          const ours = paths.filter((p) => /^\/(mountain-climbing|fishing|camp|about)\//.test(p));
+          if (ours.length) add('ga4_site', 'GA4のプロパティがYAMATOのものか', true, `ページのパスがYAMATOのもの(${ours.slice(0, 3).join(' / ')})`);
+          else if (paths.length) add('ga4_site', 'GA4のプロパティがYAMATOのものか', false, `見られているページ(${paths.slice(0, 3).join(' / ')})にYAMATOのURLがありません`, 'GA4でYAMATO OUTDOORのプロパティを開き、そのプロパティIDを GA4_PROPERTY_ID に入れ直す');
+          else add('ga4_site', 'GA4のプロパティがYAMATOのものか', null, 'ページのデータがまだ無く、確かめられません');
         } else {
           const streams = ((await res.json()).dataStreams ?? []).filter((s) => s.webStreamData);
           const urls = streams.map((s) => `${s.webStreamData.defaultUri ?? ''}(${s.webStreamData.measurementId ?? ''})`);
@@ -525,7 +535,7 @@ export async function diagnose(env) {
           'サイトの自作イベントがGA4に届いているか(28日)',
           ok,
           got.length ? `届いている:${got.map((e) => `${e} ${seen.get(e)}`).join('・')}` : `page_view ${pv}件に対し、web_vitals・scroll_depth・cv_click などの自作イベントが0件`,
-          ok === false ? 'GTMで、トリガー「カスタムイベント」(イベント名を正規表現 ^(web_vitals|scroll_depth|article_read|cv_click|click_outbound|related_click|toc_click|share|file_download|contact_click|page_not_found)$)と、「GA4イベント」タグ(イベント名 {{Event}}・パラメータは dataLayer の値)を作って公開する(docs/analytics.md 2-4)' : '',
+          ok === false ? 'GTMで「変数(8つ)→ トリガー(カスタムイベント)→ GA4イベントのタグ → 公開」を作る。手順は console/SETUP.md 手順14(読了・回遊・送客がGA4に届くようになる)' : '',
         );
       } catch {
         /* 上で失敗済み */

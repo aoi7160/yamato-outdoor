@@ -308,6 +308,32 @@ BIタブ(`/bi/`)は、毎朝6:15にGA4・Search Console・Bing・PageSpeedの数
 
 ---
 
+## 手順14 サイトの自作イベントをGA4に届ける(GTM・20分)
+
+BIタブの診断で「サイトの自作イベントがGA4に届いているか」が ✕ のときにやる。サイトは「読了」「SUZURIのリンクを押した」などを
+GTMに渡しているが、GTMに「GA4へ転送する」設定が無いと、GA4には page_view しか届かない(読了率・回遊・送客がずっと0になる)。
+
+**https://tagmanager.google.com/** でコンテナ `GTM-N72CZ8DT` を開く。
+
+1. **変数を8つ作る**:左の「変数」→「ユーザー定義変数」の「新規」→「変数の設定」→「**データレイヤーの変数**」→
+   「データレイヤーの変数名」に下の名前を入れ、変数の名前も同じにして保存。8回くりかえす
+   `cv_id` / `cv_stage` / `link_domain` / `affiliate_network` / `page_type` / `traffic_source_kind` / `percent_scrolled` / `share_method`
+2. **トリガーを作る**:左の「トリガー」→「新規」→「**カスタム イベント**」→ イベント名に下を貼り、「**正規表現一致を使用**」にチェック → 名前「サイトの自作イベント」で保存
+   ```
+   ^(web_vitals|scroll_depth|article_read|cv_click|click_outbound|related_click|toc_click|share|file_download|contact_click|page_not_found)$
+   ```
+3. **タグを作る**:左の「タグ」→「新規」→「**Google アナリティクス: GA4 イベント**」
+   - 測定ID:`G-` で始まるID(GA4の「管理」→「データストリーム」→ yamato-outdoor.com の右上)
+   - イベント名:`{{Event}}`
+   - イベント パラメータ:「行を追加」で1の8つを並べる(左に名前 `cv_id`、右はブロックのアイコンから同名の変数 `{{cv_id}}` を選ぶ)
+   - トリガー:2の「サイトの自作イベント」→ 名前「GA4 - サイトの自作イベント」で保存
+4. 右上の「**公開**」→ バージョン名「自作イベントをGA4へ」→「公開」(**押さないと本番に反映されない**)
+5. GA4の「管理」→「カスタム定義」→「カスタム ディメンションを作成」(範囲「イベント」)で、
+   `cv_id` / `cv_stage` / `link_domain` / `affiliate_network` / `page_type` / `traffic_source_kind` を1つずつ登録する
+6. 翌日、BIタブの「診断する」で ✓ になれば完了
+
+---
+
 ## うまくいかないとき
 
 | 症状 | 見るところ |
