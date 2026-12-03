@@ -241,12 +241,13 @@ const RULES = [
     key: 'keitai',
     label: '常体と敬体',
     doc: '1. 文体(敬体・常体)',
-    rule: '本文は常体(だ・である)。「〜しましょう」は使わない',
+    rule: '本文はです・ます調(2026-12-04から)。常体の言い切り・体言止めを混ぜない。「〜しましょう」は使わない',
     run: (a, p, ss) => {
-      const keitai = ss.filter((s) => /(です|ます|でした|ました|ません|でしょう)。?$/.test(s));
+      // 句点で終わる文だけを見る(リンクの文字など、文の切れ端は数えない)
+      const plain = ss.filter((s) => /[。]$/.test(s) && !/(です|ます|でした|ました|ません|でしょう|ください|ませんか|ですか|ますか)[。？]$/.test(s));
       const out = [];
-      if (ss.length && keitai.length / ss.length > 0.1)
-        out.push(`敬体の文が${keitai.length}文(全${ss.length}文の${Math.round((keitai.length / ss.length) * 100)}%)。例:${keitai[0]}`);
+      if (ss.length && plain.length / ss.length > 0.1)
+        out.push(`です・ます以外で終わる文が${plain.length}文(全${ss.length}文の${Math.round((plain.length / ss.length) * 100)}%)。例:${plain.slice(0, 2).join(' / ')}`);
       out.push(...findAll(p.paragraphs.join(' '), /[^。]{0,12}ましょう/g, 2).map((f) => `「〜しましょう」:${f.at}`));
       return out;
     },

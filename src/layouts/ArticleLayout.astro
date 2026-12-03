@@ -5,6 +5,7 @@ import { prepareArticle, formatDate, microcmsImage, microcmsSrcSet, type TocItem
 import SocialIcon from '../components/SocialIcon.astro';
 import ArticleCta from '../components/ArticleCta.astro';
 import { SOCIALS, SOCIAL_ORDER, socialLink } from '../lib/site';
+import { getAllArticleSlugs } from '../lib/microcms';
 
 export type FaqItem = { q: string; a: string };
 export type RelatedItem = { title: string; href: string; meta?: string };
@@ -58,7 +59,9 @@ const {
   },
 } = Astro.props;
 
-const { html, toc, readingMinutes } = prepareArticle(content);
+// まだ公開されていない記事(予約公開の待ち)への内部リンクは、文字に戻して出す(src/lib/article.ts)
+const publishedSlugs = new Set(await getAllArticleSlugs());
+const { html, toc, readingMinutes } = prepareArticle(content, publishedSlugs.size > 0 ? publishedSlugs : undefined);
 
 const published = formatDate(publishedAt);
 const revised = formatDate(revisedAt);

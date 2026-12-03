@@ -71,14 +71,35 @@ const slugifyHeading = (text: string, index: number): string => {
   return ascii ? `${ascii}-${index}` : `sec-${index}`;
 };
 
-export const prepareArticle = (source: string | undefined | null): PreparedArticle => {
+/**
+ * 本文の内部リンクのうち、まだ公開されていない記事(予約公開の待ち・下書き)を指すものを、リンクを外した文字に戻す。
+ * 記事は予約公開で毎日増えるので、先に書いた記事から後で公開される記事へのリンクを最初から入れておき、
+ * 相手が公開されて再ビルドされた時点でリンクとして出す(404へのリンクを作らない)。
+ * 判定するのは /<ジャンル>/<カテゴリ>/<記事slug>/ の形(3階層)のURLだけ。
+ */
+const unlinkUnpublished = (html: string, published: ReadonlySet<string>): string =>
+  html.replace(/<a\b([^>]*?)>([\s\S]*?)<\/a>/gi, (match, attrs: string, inner: string) => {
+    const href = /\shref=["']([^"']+)["']/i.exec(attrs)?.[1];
+    if (!href) return match;
+    const host = hostOf(href);
+    if (host && host !== SITE_HOST && !host.endsWith(`.${SITE_HOST}`)) return match;
+    const path = href.replace(/^(?:https?:)?\/\/[^/]+/i, '').split(/[?#]/)[0];
+    const parts = path.split('/').filter(Boolean);
+    if (parts.length !== 3) return match;
+    return published.has(parts[2]) ? match : inner;
+  });
+
+export const prepareArticle = (
+  source: string | undefined | null,
+  publishedSlugs?: ReadonlySet<string>,
+): PreparedArticle => {
   const toc: TocItem[] = [];
   if (!source) return { html: '', toc, readingMinutes: 0 };
 
   let index = 0;
 
   // 見出しにidを付けつつ目次を集める。既にidがあればそれを尊重する。
-  let html = source.replace(
+  let html = (publishedSlugs ? unlinkUnpublished(source, publishedSlugs) : source).replace(
     /<h([23])([^>]*)>([\s\S]*?)<\/h\1>/gi,
     (_match, levelStr: string, attrs: string, inner: string) => {
       const level = Number(levelStr) as 2 | 3;

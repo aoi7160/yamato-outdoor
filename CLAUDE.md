@@ -59,7 +59,9 @@ Astro(SSG) + microCMS + Cloudflare Pages のアウトドアメディア。
 | トップの背景グレイン(スモッグ)演出 | `src/layouts/BaseLayout.astro` の`grainDrift`props + `.scenery__grain-drift` |
 | Aboutの5カラムグリッド・点の背景・登場アニメ | `src/pages/about.astro` + `src/styles/global.css` の`.about-page` / `.about-grid` / `.dots-layer` / `[data-anim]` |
 | トップのカバー動画(雲が動くシネマグラフ) | `src/pages/index.astro` の`<section class="cover cover--video">` + `public/media/hero/01-mist.mp4` |
-| 記事を書いて承認トレイに積む手順(AI) | `.claude/skills/write-article/SKILL.md` |
+| 記事を書いて予約公開する手順(AI) | `.claude/skills/write-article/brief.md`(2026-12〜の正)/ `SKILL.md`(承認トレイの修正依頼) |
+| 記事の画像・図解のデザイン | `docs/design.md` |
+| 記事のURL・役割・内部リンクの配置図 | `docs/content-pipeline/content-plan.md` |
 | AIエージェントの組織・部の定義 / 管理コンソール「BASE CAMP」 | `console/ORG.md` / `console/agents/<部>.md` / `console/README.md`(別アプリ。公開サイトのビルドには含まれない) |
 | BASE CAMPのBIタブ(GA4・GSC・Bingの日次をD1に貯める・計測の健康診断) | `console/server/bi.js` / `console/src/pages/bi.astro` / 設計と不備の診断は `console/BI.md` |
 | AIメンバーのタレント管理「Talent」(誰が・どこで・どんなスキルで動くか) | 各部の `console/agents/<部>.md` の `staff`(人事部 `console/agents/hr.md` が管理)→ コンソールの `/people/` |
@@ -176,9 +178,13 @@ A/Bテストや見比べ用に、過去のトップページ構成をブラン�
 - **GA4・Search Consoleの数字は、コンソールのCron(毎朝6:15)がD1の `bi_*` 表に貯める。AIの各部はGoogleの鍵を持たず、D1を読む**
   (`node .claude/skills/yamato-ops/basecamp.mjs sql "SELECT …"`)。鍵はコンソールのCloudflareの変数にだけ置く。止まっている理由は `bi_meta` の `health`(BIタブの健康診断と同じ)。
 - 校閲の自動チェックは `console/server/proofread.js`(画面は `/checks/`)。ルールは `docs/tone-and-manner.md` から機械で判定できるものだけ。
-- **新しい記事はAIが書いて承認トレイに積む**(スキル `write-article`。週2〜4本)。CEOは `/review/` で全文に箇所コメント・修正案を付け、
-  承認すると `MICROCMS_WRITE_KEY` でmicroCMSに**下書き**として入稿される(公開はmicroCMSでCEOが押す)。
-  実測・体験はでっち上げず、`【要実測:…】` などで空けておく。文体のお手本はサロモンの記事(削除済みの見本記事ナイトハイクの書き方は使わない)。
+- **記事はAIが公開できる品質まで書き、microCMSに入れて毎日予約公開する**(2026-12-04 CEOの方針。1日5本前後)。
+  手順と書き方の正は `.claude/skills/write-article/brief.md`(入稿は `publish.mjs`、図解の書き出しは `render.mjs`)。
+  **本文は「です・ます調」**(書き手は「YAMATO OUTDOOR編集部」。常体・体言止めは使わない。直し方はスキル `yamato-humanize`)。
+  体験・実測はでっち上げない。公開される本文に `【要実測】` などの目印は残さず、公式情報・データ・図解・比較表で書く。
+  記事のURLと内部リンクの正は `docs/content-pipeline/content-plan.md`、画像・図解の約束は `docs/design.md`。
+  未公開(予約待ち)の記事への内部リンクは、ビルド時に自動で文字に戻る(`src/lib/article.ts` の `unlinkUnpublished`)。
+  承認トレイ(`/review/`)は、CEOがレビューしたい記事・修正依頼のときに使う。
 - API連携は `console/server/connectors.js`(本体)・`console/src/lib/connectors.ts`(一覧と候補)・
   `console/src/scripts/real.ts`(画面の数字への割り当て)。足したら `cd console && npm test`。
   公開・環境変数の手順は `console/SETUP.md`(CEOが読む前提で、リンク付き・上から順に書く)。
