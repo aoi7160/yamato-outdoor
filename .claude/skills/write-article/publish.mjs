@@ -21,6 +21,14 @@
  */
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join, basename } from 'node:path';
+// このコンテナでは、Node の fetch は環境変数のプロキシを使わない(APIキーがプロキシで付かず Forbidden になる)。
+// NODE_USE_ENV_PROXY=1 を付けて自分を起動し直す
+if (!process.env.NODE_USE_ENV_PROXY && (process.env.HTTPS_PROXY || process.env.https_proxy)) {
+  const { spawnSync } = await import('node:child_process');
+  const r = spawnSync(process.execPath, ['--no-warnings', ...process.argv.slice(1)], { stdio: 'inherit', env: { ...process.env, NODE_USE_ENV_PROXY: '1' } });
+  process.exit(r.status ?? 1);
+}
+
 
 const DOMAIN = process.env.MICROCMS_SERVICE_DOMAIN || 'yamato-outdoor';
 const CONTENT = `https://${DOMAIN}.microcms.io/api/v1`;
@@ -71,7 +79,7 @@ const category = CATEGORIES[a.category] || a.category;
 
 const body = {
   title: a.title, slug: a.slug, description: a.description, category, thumbnail,
-  contentHtml: html, content: '',
+  contentHtml: html,
   tags: Array.isArray(a.tags) ? a.tags.join(' / ') : a.tags,
   faq: (a.faq || []).map((f) => ({ fieldId: 'faqItem', question: f.question, answer: f.answer })),
 };
