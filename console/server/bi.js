@@ -507,6 +507,29 @@ export async function diagnose(env) {
       } catch {
         /* 上で失敗済み */
       }
+      // 2-4. サイトの自作イベントがGA4まで届いているか(GTMで「カスタムイベント」のトリガーとGA4のイベントタグを作っていないと、page_view しか届かない)
+      try {
+        const rep = await ga4Call(env, ':runReport', {
+          dateRanges: [{ startDate: '28daysAgo', endDate: 'yesterday' }],
+          dimensions: [{ name: 'eventName' }],
+          metrics: [{ name: 'eventCount' }],
+        });
+        const seen = new Map((rep.rows ?? []).map((r) => [dv(r, 0), mv(r, 0)]));
+        const pv = seen.get('page_view') ?? 0;
+        const OWN = ['web_vitals', 'scroll_depth', 'article_read', 'cv_click', 'click_outbound', 'related_click', 'toc_click', 'share'];
+        const got = OWN.filter((e) => seen.has(e));
+        // web_vitals はタブを離れるたびに送るので、PVが20を超えて0件なら「届いていない」と判断できる
+        const ok = got.length > 0 ? true : pv >= 20 ? false : null;
+        add(
+          'ga4_events',
+          'サイトの自作イベントがGA4に届いているか(28日)',
+          ok,
+          got.length ? `届いている:${got.map((e) => `${e} ${seen.get(e)}`).join('・')}` : `page_view ${pv}件に対し、web_vitals・scroll_depth・cv_click などの自作イベントが0件`,
+          ok === false ? 'GTMで、トリガー「カスタムイベント」(イベント名を正規表現 ^(web_vitals|scroll_depth|article_read|cv_click|click_outbound|related_click|toc_click|share|file_download|contact_click|page_not_found)$)と、「GA4イベント」タグ(イベント名 {{Event}}・パラメータは dataLayer の値)を作って公開する(docs/analytics.md 2-4)' : '',
+        );
+      } catch {
+        /* 上で失敗済み */
+      }
       const missing = CUSTOM_DIMS.filter((d) => !custom.has(d.key));
       add('ga4_dims', 'GA4のカスタムディメンション', missing.length === 0, missing.length ? `未登録:${missing.map((d) => d.label).join('・')}` : `登録済み:${CUSTOM_DIMS.map((d) => d.key).join('・')}`, missing.length ? 'GA4の管理 → カスタム定義 → カスタムディメンションを作成(範囲はイベント)。登録した日から先の分だけ内訳が出る(docs/analytics.md 2-3)' : '');
     }

@@ -346,6 +346,7 @@ console.log('cms: OK');
   assert.equal(byId.ga4_site.ok, false); // 別サイトのプロパティを検知
   assert.equal(byId.ga4_data.ok, false);
   assert.equal(byId.ga4_dims.ok, false); // page_type などが未登録
+  assert.equal(byId.ga4_events.ok, null); // PVが少なく判定しない
   assert.equal(byId.gsc.ok, false); // sc-domain に権限なし
   assert.match(byId.gsc.fix, /GSC_SITE_URL/);
   assert.equal(byId.sync.ok, true);
