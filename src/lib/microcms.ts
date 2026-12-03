@@ -92,10 +92,10 @@ export const getCategories = async (): Promise<Category[]> => {
 
 export const getAllArticleSlugs = async (): Promise<string[]> => {
   if (!client) return [];
+  // fields・limit は queries の中に書かないと効かない(外に書くと既定の10件しか返らない)
   const res = await client.getList<Article>({
     endpoint: 'articles',
-    fields: ['slug'],
-    limit: 100,
+    queries: { fields: 'slug', limit: 100 },
   });
   return res.contents.map((a) => a.slug);
 };
