@@ -283,12 +283,38 @@ Cloudflareが自動でデータベースを作り、表も自動でそろう(`se
 
 ---
 
+## 手順13 BIタブを動かす(鍵の直し方・10分)
+
+BIタブ(`/bi/`)は、毎朝6:15にGA4・Search Console・Bing・PageSpeedの数字をデータベース(D1)に取り込む。
+**設定の追加はほぼ不要**(手順4・8・11の変数をそのまま使う)。Cronは `console/wrangler.jsonc` に書いてあり、次のデプロイで自動で入る。
+
+1. コンソールの「**BI**」タブを開く →「**診断する**」を押す
+2. ✕ が付いた行の「直し方」を上から順にやる。よく出るもの:
+
+   | 診断の表示 | やること |
+   |---|---|
+   | Googleの鍵(不備):鍵が削除・無効化… / JSONとして読めません | **https://console.cloud.google.com/iam-admin/serviceaccounts** → `basecamp-reader` →「キー」→「キーを追加」→ JSON → ダウンロードしたファイルを**テキストエディタで開いて中身を全部コピー** → Cloudflareの yamato-basecamp →「設定」→「変数とシークレット」→ `GOOGLE_SERVICE_ACCOUNT_JSON` の「編集」に貼る →「デプロイ」。古い鍵は同じ画面で削除してよい |
+   | GA4のプロパティがYAMATOのものか(不備):ストリームは ◯◯ で… | **https://analytics.google.com/** の左上でYAMATO OUTDOORのプロパティを選ぶ →「管理」→「プロパティの詳細」の**プロパティID(数字)** → Cloudflareの `GA4_PROPERTY_ID` を書き換え →「デプロイ」。そのプロパティに `basecamp-reader@…` を閲覧者で追加(手順4の5) |
+   | Search Console(不備):権限がありません | 手順4の6。サービスアカウントのメールアドレスを「制限付き」で追加。URLプレフィックスのプロパティしか無いなら、表示どおり `GSC_SITE_URL` を入れる |
+   | GA4のカスタムディメンション:未登録 … | GA4の「管理」→「カスタム定義」→「カスタムディメンションを作成」。範囲「イベント」、イベントパラメータに表示された名前(`cv_id` など)をそのまま入れる。**登録した日から先の分だけ**内訳が出る |
+   | 使っていない鍵:NOTION_TOKEN | yamato-basecamp →「設定」→「変数とシークレット」→ `NOTION_TOKEN` を削除 →「デプロイ」。Notionの **https://www.notion.so/my-integrations** でそのインテグレーションも削除 |
+   | GA4のプロパティがYAMATOのものか(未確認) | 任意。**https://console.cloud.google.com/apis/library/analyticsadmin.googleapis.com** で「有効にする」と、プロパティの取り違えを毎朝自動で見つける |
+
+3. 直したら「**いま取り込む**」→ 上の表示が ○ になり、タイルに数字が出れば完了
+   (過去分は翌朝から毎朝28日ずつ自動で遡り、4〜5日で120日分そろう)
+
+> **Claudeの環境にGoogleの鍵を入れる必要はない。** AIの各部はD1に貯まった数字を読む(鍵はコンソールにだけ置く)。
+> 以前の手順で入れた `GA4_SA_KEY_B64` が環境に残っていたら消してよい。
+
+---
+
 ## うまくいかないとき
 
 | 症状 | 見るところ |
 |---|---|
 | ビルドが失敗する | Build command・Deploy command の頭に `cd console &&` が付いているか。Project name が `yamato-basecamp`(`console/wrangler.jsonc` の `name`)と同じか |
 | URLを開いてもログイン画面が出ない | 手順2の2。シークレットウィンドウで確認 |
+| BIタブの数字が「—」のまま | BIタブの「診断する」。✕ の行の直し方をやってから「いま取り込む」(手順13) |
 | 数字がずっと「—」のまま | 「データ連携」画面の状態。「未設定」なら足りない変数名が出る。環境変数を入れたあと保存(デプロイ)したか |
 | 「CF_ACCESS_TEAM_DOMAIN と ALLOWED_EMAILS が未設定です」 | 手順3。「Build」の中の Variables and secrets に入れていないか(そこはビルド用で、コンソールからは読めない) |
 | 「このメールアドレスには許可がありません」 | `ALLOWED_EMAILS` とログインしたメールアドレスが一致しているか |

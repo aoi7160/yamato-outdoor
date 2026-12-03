@@ -25,7 +25,7 @@ cadence:
   - { when: "公開後10日・33日", what: "記事ごとの公開後7日・30日のレポート(Search Consoleの確定を待つため3日遅れで作る)" }
 reports_to: executive
 staff:
-  - { name: "Metrics Desk", label: "アクセスの集計", does: "アクセス数・検索からの流入・表示速度などの数字を、決まった定義で毎日集計して確定させる。", where: "非公開リポジトリ(content/analytics/ledger.csv)/ BASE CAMP(D1)の日報・週報(画面の自動取得はコンソールのサーバー)", runs: "スキル yamato-analytics(前日の確定・週次・月次・計測の健康診断)。運営の時間割(yamato-ops)の morning・weekly・monthly で実行。頼まれたときも実行", state: on-call, skills: ["アクセス解析", "検索データの集計", "指標の定義の管理"], kpi: "毎日の数字を確定できた割合", growth: "Google アナリティクスの鍵が直ったら、毎日の集計を自動にする" }
+  - { name: "Metrics Desk", label: "アクセスの集計", does: "アクセス数・検索からの流入・表示速度などの数字を、決まった定義で毎日集計して確定させる。", where: "非公開リポジトリ(content/analytics/ledger.csv)/ BASE CAMP(D1)の日報・週報(画面の自動取得はコンソールのサーバー)", runs: "スキル yamato-analytics(前日の確定・週次・月次・計測の健康診断)。運営の時間割(yamato-ops)の morning・weekly・monthly で実行。頼まれたときも実行", state: on-call, skills: ["アクセス解析", "検索データの集計", "指標の定義の管理"], kpi: "毎日の数字を確定できた割合", growth: "毎日の取り込みはコンソールのCron(毎朝6:15・BIタブ)で自動になった。次は鍵が直った日から、D1の確定値で日報を毎日埋める" }
   - { name: "Insight Lab", label: "アクセスの分析", does: "数字が大きく動いたときに、どの記事・どの流入元が理由なのかを調べる。次に何をするかは経営企画に渡す。", where: "非公開リポジトリ(content/analytics/articles/)/ BASE CAMP(D1)の日報", runs: "スキル yamato-analytics(異常値・記事レポート・なぜ)。運営の時間割(yamato-ops)の morning で期日の記事を実行。頼まれたときも実行", state: on-call, skills: ["数字の変化の分析", "記事ごとの成績レポート", "原因の切り分け"], kpi: "レポートを期限内に出せた割合", growth: "記事が増えたら、テーマごとの成績の比較に進む" }
 ---
 
@@ -68,10 +68,12 @@ staff:
 
 ## 参照するドキュメント・データ
 
+- `console/BI.md`(BIタブの指標と、計測の不備の診断)
 - `docs/analytics.md`(全章。とくに 2-4 送っているイベント・7章 CV設計・11章 最初の1ヶ月の見方)
 - `src/lib/cv.ts` / `src/components/AnalyticsEvents.astro`
 
 ## コンソールでの見え方
 
 - ミニ画面:GA4の本日(PV・流入元・soft CV)
+- BIタブ(`/bi/`):この部の数字の正(D1の `bi_*`)を、段階0の先行指標・リーチ・回遊・想起・送客・BtoBの順に出す。計測の健康診断もここ(`console/BI.md`)
 - KPIタイル:本日のPV

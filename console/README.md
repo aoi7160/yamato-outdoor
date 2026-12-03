@@ -30,6 +30,7 @@ npm run build && npx wrangler dev   # Workersと同じ形で、ページとAPI�
 | 画面 | パス | 中身 |
 |---|---|---|
 | 本日 | `/` | ダッシュボード。19:00の定例ヒアリングを台本で再生(1-1) |
+| BI | `/bi/` | GA4・Search Console・Bingの日次の数字(毎朝6:15にD1へ取り込み)と計測の健康診断。設計は `BI.md` |
 | 承認トレイ | `/approvals/` | CEOが判断するL2の依頼(1-2) |
 | 組織図 | `/org/` | `agents/*.md` から自動で作る(1-3) |
 | 部の詳細 | `/agents/<id>/` | `agents/<id>.md` の本文をそのまま表示(1-4) |
@@ -53,6 +54,7 @@ npm run build && npx wrangler dev   # Workersと同じ形で、ページとAPI�
 | API連携の本体 | `server/connectors.js` / `server/google.js` |
 | /api/* の本体(Accessの検証 → 振り分け) | `server/api.js` / `server/access.js` |
 | 配信の入口 | Workers:`server/worker.js` + `wrangler.jsonc`(いまの標準)/ Pages:`functions/api/[[path]].js` |
+| BIの取り込み・集計・健康診断 | `server/bi.js`(画面は `src/pages/bi.astro` + `src/scripts/bi.ts`。指標の設計と不備の診断は `BI.md`) |
 | 公開・API設定の手順 | `SETUP.md` |
 | 見た目 | `src/styles/console.css` |
 

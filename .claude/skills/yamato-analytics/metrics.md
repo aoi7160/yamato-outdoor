@@ -44,6 +44,10 @@
 | 自然検索の割合 | 自然検索のセッション ÷ セッション | `sessionDefaultChannelGroup = Organic Search` | AI検索はGA4の既定では Referral に入る。AIは下の「AI流入」で別に数える |
 | AI流入 | `traffic_source_kind = ai` のページビュー | カスタムディメンション(イベント) `traffic_source_kind` | 判定リストは `src/components/Analytics.astro` の `AI_HOSTS` |
 | 直接流入 | `Direct` のセッション | `sessionDefaultChannelGroup = Direct` | 内部トラフィックのフィルタが「有効」か確かめてから使う(立ち上げ期は自分のアクセスが大半) |
+| ユーザー(7日・28日) | 終わりの日から遡った7日・28日のユニークユーザー | `active7DayUsers` / `active28DayUsers`(BIの `users_7d` `users_28d`) | 日別の `activeUsers` を足すと重複する。期間のユーザー数はこれで出す |
+| AI流入(参照元) | 参照元(`sessionSource`)がAIのサービスのセッション | `sessionSource` を `AI_HOSTS` で判定(BIの `ai_source_sessions`) | カスタムディメンションの登録が要らない方法。`traffic_source_kind` と併用し、BIはこちらを使う |
+| 関西の読者の割合 | 地域が大阪・兵庫・京都・奈良・滋賀・和歌山のユーザー ÷ 全ユーザー | `country` × `region`(日別の合計で計算) | 媒体資料(BtoB)の数字。28日で出す |
+| 回遊(1訪問のページ数) | PV ÷ セッション | | 下の「回遊率」が送れていないあいだの代わり |
 | リピーター | 期間内に戻ってきたユーザー | `newVsReturning = returning` の `activeUsers` | 週次はぶれるので月次で見る |
 | 読了率 | 記事の `article_read` ÷ 記事のPV | `article_read`(90%到達)と `page_type = article` のPV | KPIにしない(`docs/analytics.md` 2-5)。記事の質の代理 |
 | 50%到達率 | `scroll_depth`(`percent_scrolled = 50`)÷ 記事のPV | | 25%で落ちるなら導入が長い(`docs/analytics.md` 11章) |
@@ -134,3 +138,4 @@
 | 日付 | 変更 | 理由 |
 |---|---|---|
 | 2026-11-01 | このファイルを作成 | — |
+| 2026-12-03 | GA4・Search Console・Bing・PSIの出どころを「コンソールのCronがD1に貯めた値(`bi_*`)」に変更。ユーザー(7日・28日)・AI流入(参照元)・関西の読者の割合・回遊(1訪問のページ数)を追加 | AIのセッションに鍵が無く1か月以上未取得だったため、鍵をコンソールだけに置き、数字の正を1か所にした(`console/BI.md`)。BtoBの媒体資料用 |

@@ -93,7 +93,23 @@ description: データ分析部(YAMATO OUTDOOR)の専門スキル。GA4・Search
 
 ### 4-0. 毎回の準備(2分)
 
-1. `node .claude/skills/yamato-analytics/fetch.mjs check` で、鍵・GA4・Search Console・PSIがつながるかを確かめる。結果をそのまま「未取得の理由」に使う
+**GA4・Search Console・Bing・PSIの数字は、まずBASE CAMPのD1(`bi_*` 表)から読む**(2026-12-03〜)。コンソールのCronが毎朝6:15に直近5日を取り込み、
+過去120日まで遡って埋めている。Googleの鍵はコンソールにだけあり、このセッションには無くてよい(`console/BI.md` 2章)。
+
+1. 取り込みと計測の状態を読む:
+   `node .claude/skills/yamato-ops/basecamp.mjs sql "SELECT key, value, updated_at FROM bi_meta WHERE key IN ('last_sync','health')"`
+   - `last_sync.result.<ga4|gsc|bing>.ok` が false なら、その `error`・`cause`・`fix` をそのまま「取得失敗(理由)」に使う(推測で言い換えない)
+   - `health.checks` の ok=false の行は、日報の自分の節の1行目に「計測の不備:◯◯(いつから)」と書く。直し方はCEO向けに `fix` を写す
+   - 表が無い・行が無い(Cronがまだ動いていない)ときだけ、従来の `fetch.mjs check` に戻る
+2. 数字は次のSQLで取る(日付は日本時間。GA4は昨日=【速報】・2日前まで【確定】、GSCは3日前まで【確定】):
+   - 日別の合計:`SELECT date, metric, value FROM bi_daily WHERE source='ga4' AND dim='' AND date BETWEEN '<開始>' AND '<終了>' ORDER BY date`
+     (metric:users・new_users・sessions・engaged_sessions・pv・engagement_sec・users_7d・users_28d・article_pv・article_reads・article_related・article_toc)
+   - 内訳:`SELECT dim, SUM(value) FROM bi_daily WHERE source='ga4' AND metric='<channel_sessions|ai_source_sessions|source_sessions|region_users|device_users|nvr_users|event|cv|outbound>' AND date BETWEEN … GROUP BY dim`
+   - 検索:`SELECT date, metric, value FROM bi_daily WHERE source='gsc' AND dim=''`(clicks・impressions・pos_x_imp(÷impressionsで平均順位)・brand_clicks・brand_impressions)
+   - クエリ・ページ別:`SELECT key, SUM(clicks), SUM(impressions), SUM(position*impressions)/SUM(impressions) FROM bi_search WHERE kind='query' AND date BETWEEN … GROUP BY key`
+   - GA4のページ別:`SELECT path, SUM(pv), SUM(reads), SUM(related) FROM bi_pages WHERE date BETWEEN … GROUP BY path`
+   - **期間のユーザー数は日別の users を足さない**(重複する)。7日・28日のユニークは終わりの日の users_7d・users_28d
+3. D1で足りないとき(取り込み前の日付・D1に無い指標)だけ `node .claude/skills/yamato-analytics/fetch.mjs check` を使う。結果をそのまま「未取得の理由」に使う
 2. 非公開リポジトリ `../yamato-outdoor-editorial` があるか(無ければ add_repo して公開リポジトリと同じ階層にclone。追加できなければ台帳は書かずに日報だけ書く)。
    台帳は `content/analytics/ledger.csv`(無ければ `templates.md` 1章の見出し行で作る)
 3. Ahrefsは使う前に `management-projects` で `yamato-outdoor.com` のプロジェクトがあるかを確かめる。**無ければ使わない**(9章)
@@ -146,8 +162,9 @@ L1でやり切ること:
 
 1. `fetch.mjs check` の結果を台帳と日報に残す(**いつから・何が・なぜ取れないか**を毎日同じ形で。直った日が分かる)
 2. 公開本数・記事レポートの期日表を、公開サイトから作って更新する
-3. 鍵の作り直しの依頼をCEOに出す(`templates.md` 7章。同じ依頼を重ねて積まない。3日たっても直らなければ経営企画に「決めてほしいこと」として上げてもらう)
-4. 鍵が直った日に過去分を取り戻せるよう、取り直す期間を台帳に書いておく(GA4は14か月・Search Consoleは16か月まで遡れる)
+3. 鍵の作り直しの依頼をCEOに出す(`templates.md` 7章。同じ依頼を重ねて積まない。3日たっても直らなければ経営企画に「決めてほしいこと」として上げてもらう)。
+   依頼の本文には `bi_meta.health` の ✕ の行(何が・直し方)をそのまま入れ、「BIタブ → 診断する」で確かめられると書く。**Claudeの環境に鍵を入れてもらう依頼はしない**(鍵はコンソールにだけ置く)
+4. 鍵が直った日に過去分を取り戻せるよう、取り直す期間を台帳に書いておく(コンソールのCronが120日まで自動で遡る。それより前はGA4は14か月・Search Consoleは16か月まで手動で遡れる)
 
 ## 5. 品質基準とチェックリスト
 

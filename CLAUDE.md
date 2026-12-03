@@ -61,6 +61,7 @@ Astro(SSG) + microCMS + Cloudflare Pages のアウトドアメディア。
 | トップのカバー動画(雲が動くシネマグラフ) | `src/pages/index.astro` の`<section class="cover cover--video">` + `public/media/hero/01-mist.mp4` |
 | 記事を書いて承認トレイに積む手順(AI) | `.claude/skills/write-article/SKILL.md` |
 | AIエージェントの組織・部の定義 / 管理コンソール「BASE CAMP」 | `console/ORG.md` / `console/agents/<部>.md` / `console/README.md`(別アプリ。公開サイトのビルドには含まれない) |
+| BASE CAMPのBIタブ(GA4・GSC・Bingの日次をD1に貯める・計測の健康診断) | `console/server/bi.js` / `console/src/pages/bi.astro` / 設計と不備の診断は `console/BI.md` |
 | AIメンバーのタレント管理「Talent」(誰が・どこで・どんなスキルで動くか) | 各部の `console/agents/<部>.md` の `staff`(人事部 `console/agents/hr.md` が管理)→ コンソールの `/people/` |
 
 ## 過去デザインのアーカイブ
@@ -172,6 +173,8 @@ A/Bテストや見比べ用に、過去のトップページ構成をブラン�
   CEOの判断(承認・修正依頼・差し戻し)はD1に書き戻され、Claudeは「承認トレイを処理して」と頼まれたときにそれを読んで動く(手順は `console/README.md` 11章)。
   依頼を積むときは本文の `json` に変更前/変更後(`diffs`)・納品物の画像URL(`images`)を入れる。
   `preview` は microCMS に実際の下書きがあるときだけ書く(無い下書きのプレビューに飛ばさない)。
+- **GA4・Search Consoleの数字は、コンソールのCron(毎朝6:15)がD1の `bi_*` 表に貯める。AIの各部はGoogleの鍵を持たず、D1を読む**
+  (`node .claude/skills/yamato-ops/basecamp.mjs sql "SELECT …"`)。鍵はコンソールのCloudflareの変数にだけ置く。止まっている理由は `bi_meta` の `health`(BIタブの健康診断と同じ)。
 - 校閲の自動チェックは `console/server/proofread.js`(画面は `/checks/`)。ルールは `docs/tone-and-manner.md` から機械で判定できるものだけ。
 - **新しい記事はAIが書いて承認トレイに積む**(スキル `write-article`。週2〜4本)。CEOは `/review/` で全文に箇所コメント・修正案を付け、
   承認すると `MICROCMS_WRITE_KEY` でmicroCMSに**下書き**として入稿される(公開はmicroCMSでCEOが押す)。

@@ -1,0 +1,474 @@
+---
+/**
+ * BI。GA4・Search Console・Bing・PageSpeed の数字を、毎朝6:15にD1へ取り込んだもの(server/bi.js)を見る。
+ * 指標の選び方と、いまの計測の不備・直し方は console/BI.md。
+ */
+import Base from '../layouts/Base.astro';
+---
+<Base title="BI" active="bi">
+  <div class="page-head">
+    <h1>BI</h1>
+    <p>
+      GA4・Search Console・Bingの数字を毎朝6:15に取り込み、日次で貯めたものです(外部のAPIは画面を開くたびには呼びません)。
+      AIの各部も同じデータベースを読むので、日報・週報の数字とここの数字は一致します。指標の意味は各タイルに触れると出ます。
+    </p>
+  </div>
+
+  <div class="panel bi-bar">
+    <div class="bi-range" role="group" aria-label="期間">
+      <button type="button" class="btn" data-days="7">7日</button>
+      <button type="button" class="btn" data-days="28">28日</button>
+      <button type="button" class="btn" data-days="90">90日</button>
+    </div>
+    <p class="note" data-range>読み込んでいます…</p>
+    <div class="bi-actions">
+      <button type="button" class="btn" data-sync>いま取り込む</button>
+      <button type="button" class="btn" data-health>診断する</button>
+    </div>
+  </div>
+
+  <details class="panel bi-health" data-health-panel>
+    <summary><span class="panel__title">計測の健康診断(何が止まっているか・どう直すか)</span></summary>
+    <div data-health-body><p class="note">読み込んでいます…</p></div>
+  </details>
+
+  <div data-bi></div>
+
+  <script>
+    import { bindCharts, healthHtml, renderBi, type BiData } from '../scripts/bi';
+    import { esc } from '../scripts/store';
+
+    const root = document.querySelector<HTMLElement>('[data-bi]')!;
+    const rangeNote = document.querySelector<HTMLElement>('[data-range]')!;
+    const healthPanel = document.querySelector<HTMLDetailsElement>('[data-health-panel]')!;
+    const healthBody = document.querySelector<HTMLElement>('[data-health-body]')!;
+    const syncBtn = document.querySelector<HTMLButtonElement>('[data-sync]')!;
+    const healthBtn = document.querySelector<HTMLButtonElement>('[data-health]')!;
+    const KEY = 'basecamp:bi-days';
+    let days = 28;
+    try {
+      days = Number(localStorage.getItem(KEY)) || 28;
+    } catch {
+      /* 保存できない環境 */
+    }
+
+    async function api(path: string, init?: RequestInit) {
+      try {
+        const res = await fetch(path, { credentials: 'same-origin', ...init });
+        if (!(res.headers.get('content-type') ?? '').includes('json')) return { ok: false, error: `APIがありません(${res.status})` };
+        return await res.json();
+      } catch {
+        return { ok: false, error: 'APIに届きません' };
+      }
+    }
+
+    const fmtAt = (iso?: string) => (iso ? new Date(iso).toLocaleString('ja-JP', { dateStyle: 'short', timeStyle: 'short' }) : '');
+
+    function syncLine(d: BiData) {
+      const s = d.lastSync;
+      if (!s) return 'まだ1回も取り込んでいません(毎朝6:15に自動。「いま取り込む」でも動きます)。';
+      const parts = Object.entries(s.result ?? {}).map(([k, r]: [string, any]) => `${k.toUpperCase()} ${r.ok ? '○' : r.skipped ? '未設定' : '✕'}`);
+      return `最後の取り込み ${fmtAt(s.at)}(${parts.join('・')})`;
+    }
+
+    async function load() {
+      document.querySelectorAll<HTMLButtonElement>('[data-days]').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.days) === days)));
+      const r = await api(`/api/bi?days=${days}`);
+      if (!r.ok) {
+        rangeNote.textContent = r.configured === false ? `データベース(D1)が未接続です:${(r.missing ?? []).join('・')}` : `読み込めませんでした:${r.error ?? ''}`;
+        root.innerHTML = '';
+        return;
+      }
+      const d = r.data as BiData;
+      const cov = d.coverage.map((c) => `${c.source.toUpperCase()} ${c.min}〜${c.max}`).join(' / ');
+      rangeNote.innerHTML = `${esc(d.range.from)}〜${esc(d.range.to)}(${d.range.days}日)と、その前の${d.range.days}日を比較。${esc(syncLine(d))}${cov ? `<br>取り込み済み:${esc(cov)}` : ''}`;
+      healthBody.innerHTML = healthHtml(d.health);
+      if (d.health?.checks?.some((c) => c.ok === false) || !d.lastSync) healthPanel.open = true;
+      root.innerHTML = renderBi(d);
+      bindCharts(root);
+      root.querySelector('[data-copy-kit]')?.addEventListener('click', async (e) => {
+        const text = root.querySelector('[data-kit]')?.textContent ?? '';
+        try {
+          await navigator.clipboard.writeText(text);
+          (e.target as HTMLButtonElement).textContent = 'コピーしました';
+        } catch {
+          (e.target as HTMLButtonElement).textContent = 'コピーできません(手で選択)';
+        }
+      });
+    }
+
+    document.querySelectorAll<HTMLButtonElement>('[data-days]').forEach((b) =>
+      b.addEventListener('click', () => {
+        days = Number(b.dataset.days);
+        try {
+          localStorage.setItem(KEY, String(days));
+        } catch {
+          /* 保存できない環境 */
+        }
+        load();
+      }),
+    );
+
+    // 直近5日を取り込む(毎朝の取り込みと同じ範囲)
+    syncBtn.addEventListener('click', async () => {
+      syncBtn.disabled = true;
+      syncBtn.textContent = '取り込み中…';
+      const ymd = (n: number) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Tokyo' }).format(new Date(Date.now() - n * 86_400_000));
+      const r = await api('/api/bi/sync', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'X-BaseCamp': '1' },
+        body: JSON.stringify({ from: ymd(5), to: ymd(1) }),
+      });
+      syncBtn.disabled = false;
+      syncBtn.textContent = 'いま取り込む';
+      if (!r.ok) {
+        rangeNote.textContent = `取り込めませんでした:${r.error ?? ''}`;
+        return;
+      }
+      const bad = Object.entries(r.data.result).filter(([, x]: [string, any]) => !x.ok && !x.skipped);
+      if (bad.length) {
+        healthPanel.open = true;
+        healthBody.insertAdjacentHTML(
+          'afterbegin',
+          `<p class="bi-bad">取り込みの失敗:${bad.map(([k, x]: [string, any]) => `${esc(k.toUpperCase())} ${esc(x.error)}${x.fix ? `(直し方:${esc(x.fix)})` : ''}`).join(' / ')}</p>`,
+        );
+      }
+      await load();
+    });
+
+    healthBtn.addEventListener('click', async () => {
+      healthBtn.disabled = true;
+      healthBtn.textContent = '診断中…';
+      healthPanel.open = true;
+      const r = await api('/api/bi/health');
+      healthBtn.disabled = false;
+      healthBtn.textContent = '診断する';
+      healthBody.innerHTML = r.ok ? healthHtml(r.data, true) : `<p class="note">診断できませんでした:${esc(r.error ?? '')}</p>`;
+    });
+
+    load();
+  </script>
+</Base>
+
+<style is:global>
+  .bi-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem 1rem;
+    margin-bottom: 1rem;
+  }
+  .bi-bar > .note {
+    flex: 1 1 18rem;
+    margin: 0;
+  }
+  .bi-range,
+  .bi-actions {
+    display: flex;
+    gap: 0.4rem;
+  }
+  .bi-range .btn[aria-pressed='true'] {
+    background: var(--ember);
+    border-color: var(--ember);
+  }
+  .bi-health {
+    margin-bottom: 1rem;
+  }
+  .bi-health > summary {
+    cursor: pointer;
+    list-style: none;
+  }
+  .bi-health > summary .panel__title {
+    margin: 0;
+  }
+  .bi-health > summary::after {
+    content: '▾ 開く';
+    font-size: 0.75rem;
+    color: var(--ink-faint);
+  }
+  .bi-health[open] > summary::after {
+    content: '▴ 閉じる';
+  }
+  .bi-checks {
+    list-style: none;
+    margin: 0.5rem 0 0;
+    padding: 0;
+    display: grid;
+    gap: 0.5rem;
+  }
+  .bi-check {
+    display: flex;
+    gap: 0.6rem;
+    padding: 0.5rem 0.75rem;
+    border-radius: 0.5rem;
+    border: 1px solid var(--line-soft);
+    font-size: 0.875rem;
+    overflow-wrap: anywhere;
+  }
+  .bi-check--bad {
+    border-color: rgba(224, 122, 106, 0.35);
+    background: rgba(224, 122, 106, 0.07);
+  }
+  .bi-check__mark {
+    flex: none;
+    width: 1.2rem;
+    font-weight: 700;
+    color: var(--ink-faint);
+  }
+  .bi-check--ok .bi-check__mark {
+    color: var(--ember-soft);
+  }
+  .bi-check--bad .bi-check__mark {
+    color: var(--alert);
+  }
+  .bi-check__fix {
+    color: var(--amber);
+    font-size: 0.8125rem;
+  }
+  .bi-bad {
+    color: var(--alert);
+  }
+  .bi-group {
+    margin-top: 1rem;
+  }
+  .bi-group__why {
+    margin: -0.4rem 0 0.75rem;
+  }
+  .bi-tiles {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.5rem), 1fr));
+    gap: 0.6rem;
+  }
+  .bi-tile {
+    position: relative;
+    padding: 0.7rem 0.8rem 0.6rem;
+    border: 1px solid var(--line-soft);
+    border-radius: 0.6rem;
+    background: rgba(8, 11, 16, 0.35);
+    min-width: 0;
+  }
+  .bi-tile__label {
+    margin: 0;
+    font-size: 0.75rem;
+    color: var(--ink-mute);
+  }
+  .bi-tile__value {
+    margin: 0.15rem 0 0;
+    font-family: var(--font-latin);
+    font-size: 1.5rem;
+    font-weight: 500;
+    color: var(--ink-strong);
+    font-variant-numeric: tabular-nums;
+    line-height: 1.2;
+  }
+  .bi-tile__sub {
+    font-family: var(--font-sans);
+    font-size: 0.75rem;
+    color: var(--ink-mute);
+    font-weight: 400;
+  }
+  .bi-tile__meta {
+    margin: 0.2rem 0 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.5rem;
+    font-size: 0.75rem;
+  }
+  .bi-tile__hint {
+    margin: 0.35rem 0 0;
+    font-size: 0.6875rem;
+    line-height: 1.5;
+    color: var(--ink-faint);
+  }
+  .bi-delta {
+    color: var(--ink-faint);
+    font-variant-numeric: tabular-nums;
+  }
+  .bi-delta--up {
+    color: var(--ember-soft);
+  }
+  .bi-delta--up::before {
+    content: '▲ ';
+  }
+  .bi-delta--down {
+    color: var(--alert);
+  }
+  .bi-delta--down::before {
+    content: '▼ ';
+  }
+  .bi-flag {
+    color: var(--amber);
+  }
+  .bi-spark {
+    display: block;
+    width: 100%;
+    height: 1.75rem;
+    margin-top: 0.35rem;
+  }
+  .bi-spark path {
+    fill: none;
+    stroke: var(--frost);
+    stroke-width: 1.5;
+    vector-effect: non-scaling-stroke;
+  }
+  .bi-charts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
+    gap: 1rem 1.25rem;
+  }
+  .bi-chart {
+    margin: 0;
+    min-width: 0;
+  }
+  .bi-chart figcaption {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.75rem;
+    align-items: baseline;
+    font-size: 0.875rem;
+    color: var(--ink-strong);
+  }
+  .bi-legend {
+    display: flex;
+    align-items: center;
+    gap: 0.35rem;
+    margin: 0.25rem 0;
+    font-size: 0.75rem;
+    color: var(--ink-mute);
+  }
+  .bi-key {
+    display: inline-block;
+    width: 1.1rem;
+    height: 0;
+    border-top: 2px solid var(--frost);
+  }
+  .bi-key--prev {
+    margin-left: 0.6rem;
+    border-top: 2px dashed var(--ink-faint);
+  }
+  .bi-line {
+    display: block;
+    width: 100%;
+    height: auto;
+    touch-action: pan-y;
+  }
+  .bi-line__cur {
+    fill: none;
+    stroke: var(--frost);
+    stroke-width: 2;
+    stroke-linejoin: round;
+  }
+  .bi-line__prev {
+    fill: none;
+    stroke: var(--ink-faint);
+    stroke-width: 1.5;
+    stroke-dasharray: 4 4;
+  }
+  .bi-grid {
+    stroke: var(--line-soft);
+  }
+  .bi-axis {
+    fill: var(--ink-faint);
+    font-size: 11px;
+    font-family: var(--font-latin);
+  }
+  .bi-cross {
+    stroke: var(--ink-mute);
+    stroke-width: 1;
+  }
+  .bi-tip {
+    margin: 0.2rem 0 0;
+    min-height: 1.2em;
+  }
+  .bi-two {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+    gap: 1rem;
+    margin-top: 1rem;
+  }
+  .bi-two > .panel + .panel {
+    margin-top: 0;
+  }
+  .bi-h3 {
+    margin: 1rem 0 0.5rem;
+    font-size: 0.8125rem;
+    font-weight: 500;
+    color: var(--ink-mute);
+  }
+  .bi-bars {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 0.4rem;
+    font-size: 0.8125rem;
+  }
+  .bi-bars li {
+    display: grid;
+    grid-template-columns: minmax(5rem, 9rem) minmax(3rem, 1fr) auto;
+    align-items: center;
+    gap: 0.6rem;
+  }
+  .bi-bars__label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .bi-bars__track {
+    height: 0.5rem;
+    border-radius: 0 4px 4px 0;
+    background: var(--line-soft);
+    overflow: hidden;
+  }
+  .bi-bars__fill {
+    display: block;
+    height: 100%;
+    background: var(--frost);
+    border-radius: 0 4px 4px 0;
+  }
+  .bi-bars__value {
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    white-space: nowrap;
+  }
+  .panel.bi-group + .panel,
+  [data-bi] > .panel {
+    margin-top: 1rem;
+  }
+  .bi-table td,
+  .bi-table th {
+    font-size: 0.8125rem;
+  }
+  .bi-path {
+    max-width: 22rem;
+    overflow-wrap: anywhere;
+  }
+  .bi-path a {
+    color: inherit;
+  }
+  .bi-row--striking td {
+    background: rgba(224, 176, 90, 0.08);
+  }
+  .bi-kit {
+    margin: 0 0 0.75rem;
+    padding: 0.75rem;
+    border-radius: 0.5rem;
+    background: rgba(8, 11, 16, 0.5);
+    font-size: 0.8125rem;
+    white-space: pre-wrap;
+  }
+  @media (max-width: 30rem) {
+    .bi-bars li {
+      grid-template-columns: minmax(4rem, 6rem) minmax(2rem, 1fr) auto;
+    }
+    .bi-tile__value {
+      font-size: 1.3rem;
+    }
+    .bi-tiles {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .bi-tile {
+      padding: 0.6rem;
+    }
+  }
+</style>

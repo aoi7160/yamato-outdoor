@@ -11,6 +11,7 @@
  *   ledger    … P&L台帳(事業報告部。売上・費用を1件1行。売上はデータ分析部の確定値を写す)
  *   worklog   … 作業時間ログ(事業報告部。CEO・各部の作業時間を1件1行)
  *   climbs    … 登山の記録(事業報告部の Field Archive。山名・日付・天気・写真の置き場所。記事の実体験の元になる)
+ *   bi_*      … BIタブの数字(GA4・Search Console・Bing・PageSpeedの日次。毎朝の取り込みで入る。server/bi.js・console/BI.md)
  *
  * コンソール(server/db.js)は起動のたびに CREATE TABLE IF NOT EXISTS で表をそろえる(手でマイグレーションしなくてよい)。
  * AIの各部は .claude/skills/yamato-ops/basecamp.mjs(D1のHTTP API)で同じ表を読み書きする。
@@ -103,6 +104,51 @@ export const SCHEMA = [
     photos TEXT NOT NULL DEFAULT '',
     note TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL
+  )`,
+  // ---- BI(server/bi.js)。数字はコンソールのCron(毎朝6:15)が入れる。AIの各部は読むだけ ----
+  `CREATE TABLE IF NOT EXISTS bi_daily (
+    date TEXT NOT NULL,
+    source TEXT NOT NULL,
+    metric TEXT NOT NULL,
+    dim TEXT NOT NULL DEFAULT '',
+    value REAL NOT NULL DEFAULT 0,
+    PRIMARY KEY (date, source, metric, dim)
+  )`,
+  `CREATE TABLE IF NOT EXISTS bi_pages (
+    date TEXT NOT NULL,
+    path TEXT NOT NULL,
+    pv REAL NOT NULL DEFAULT 0,
+    users REAL NOT NULL DEFAULT 0,
+    engaged_sec REAL NOT NULL DEFAULT 0,
+    reads REAL NOT NULL DEFAULT 0,
+    related REAL NOT NULL DEFAULT 0,
+    toc REAL NOT NULL DEFAULT 0,
+    cv REAL NOT NULL DEFAULT 0,
+    outbound REAL NOT NULL DEFAULT 0,
+    share REAL NOT NULL DEFAULT 0,
+    PRIMARY KEY (date, path)
+  )`,
+  `CREATE TABLE IF NOT EXISTS bi_search (
+    date TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    key TEXT NOT NULL,
+    clicks REAL NOT NULL DEFAULT 0,
+    impressions REAL NOT NULL DEFAULT 0,
+    position REAL NOT NULL DEFAULT 0,
+    PRIMARY KEY (date, kind, key)
+  )`,
+  `CREATE TABLE IF NOT EXISTS bi_meta (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL DEFAULT '{}',
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS bi_sync (
+    id TEXT PRIMARY KEY,
+    ran_at TEXT NOT NULL,
+    trigger TEXT NOT NULL DEFAULT '',
+    range TEXT NOT NULL DEFAULT '',
+    ok INTEGER NOT NULL DEFAULT 0,
+    detail TEXT NOT NULL DEFAULT '{}'
   )`,
 ];
 

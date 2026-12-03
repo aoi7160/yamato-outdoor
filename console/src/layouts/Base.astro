@@ -7,13 +7,14 @@ import '../styles/console.css';
 
 interface Props {
   title: string;
-  active?: 'dashboard' | 'approvals' | 'org' | 'people' | 'data' | 'settings';
+  active?: 'dashboard' | 'bi' | 'approvals' | 'org' | 'people' | 'data' | 'settings';
   wide?: boolean;
 }
 const { title, active, wide = false } = Astro.props;
 
 const NAV = [
   { id: 'dashboard', href: '/', label: 'Today' },
+  { id: 'bi', href: '/bi/', label: 'BI' },
   { id: 'approvals', href: '/approvals/', label: 'Approvals' },
   { id: 'org', href: '/org/', label: 'Org' },
   { id: 'people', href: '/people/', label: 'Talent' },

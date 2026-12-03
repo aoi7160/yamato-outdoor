@@ -4,7 +4,7 @@
  * Workers には googleapis のライブラリが無いので、JWT(RS256)を WebCrypto で自前で署名する。
  */
 
-const tokenCache = new Map(); // scope → { token, exp }
+const tokenCache = new Map(); // 鍵+scope → { token, exp }(鍵を差し替えたら古いトークンを使わない)
 
 const b64url = (bytes) =>
   btoa(String.fromCharCode(...new Uint8Array(bytes))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -29,7 +29,8 @@ export function readServiceAccount(env) {
 export async function googleToken(env, scope) {
   const sa = readServiceAccount(env);
   if (!sa) throw new Error('GOOGLE_SERVICE_ACCOUNT_JSON が未設定か、JSONとして読めません');
-  const cached = tokenCache.get(scope);
+  const cacheKey = `${sa.client_email}|${sa.private_key_id ?? sa.private_key.length}|${scope}`;
+  const cached = tokenCache.get(cacheKey);
   if (cached && cached.exp - 60 > Date.now() / 1000) return cached.token;
 
   const now = Math.floor(Date.now() / 1000);
@@ -46,7 +47,7 @@ export async function googleToken(env, scope) {
   });
   const json = await res.json();
   if (!res.ok) throw new Error(`Googleの認証に失敗しました(${json.error_description ?? json.error ?? res.status})`);
-  tokenCache.set(scope, { token: json.access_token, exp: now + (json.expires_in ?? 3600) });
+  tokenCache.set(cacheKey, { token: json.access_token, exp: now + (json.expires_in ?? 3600) });
   return json.access_token;
 }
 

@@ -19,9 +19,10 @@ export { STATES };
 const LIMIT = { note: 2000, comment: 1000, comments: 50, where: 300 };
 const cleanId = (s) => String(s ?? '').replace(/-/g, '').match(/[0-9a-f]{32}/i)?.[0]?.toLowerCase() ?? '';
 
-/** 表がなければ作る(Workerが生きている間は1回だけ) */
-let ready = null;
+/** 表がなければ作る(Workerが生きている間、データベースごとに1回だけ) */
+const readyFor = new WeakMap();
 export function ensureSchema(env) {
+  let ready = readyFor.get(env.DB);
   if (!ready) {
     ready = (async () => {
       for (const sql of SCHEMA) {
@@ -33,9 +34,10 @@ export function ensureSchema(env) {
         }
       }
     })().catch((e) => {
-      ready = null;
+      readyFor.delete(env.DB);
       throw e;
     });
+    readyFor.set(env.DB, ready);
   }
   return ready;
 }

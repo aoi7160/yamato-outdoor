@@ -21,5 +21,7 @@
   // 承認トレイ・日報・案件台帳・メモのデータベース(Cloudflare D1。server/schema.js)。Notionの代わり。
   // database_id を書かなくても、初回のデプロイで wrangler が「yamato-basecamp」という名前で自動で作る
   "d1_databases": [{ "binding": "DB", "database_name": "yamato-basecamp" }],
+  // 毎朝6:15(日本時間 = UTC 21:15)にBIの数字を取り込む(server/bi.js の dailySync)。朝の定例(6:41)より前に終わらせる
+  "triggers": { "crons": ["15 21 * * *"] },
   "observability": { "enabled": true }
 }

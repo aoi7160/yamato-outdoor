@@ -26,6 +26,15 @@
 | `web_vitals` の `*_rating` の境界はGoogleの閾値と同じ(LCP 2500/4000・CLS 0.1/0.25・INP 200/500)。操作が無いと `inp_ms=0`(good) | `src/components/AnalyticsEvents.astro` |
 | Ahrefsのワークスペースに `yamato-outdoor.com` のプロジェクトは無い | `management-projects` |
 
+## 2026-12-03 に確かめた事実
+
+| 事実 | 方法 |
+|---|---|
+| このセッションの環境変数に `GA4_SA_KEY_B64`・`GOOGLE_SERVICE_ACCOUNT_JSON`・`GA4_PROPERTY_ID`・`PSI_API_KEY` が無い | 環境変数の名前だけを確認 |
+| コンソール(Workers yamato-basecamp)には `GOOGLE_SERVICE_ACCOUNT_JSON`(シークレット)・`GA4_PROPERTY_ID`・`PSI_API_KEY`・`BING_API_KEY`・`CLARITY_API_TOKEN` が入っている。`NOTION_TOKEN` がテキストで残っている | Cloudflare APIで変数の名前と種類だけを確認(値は見ていない) |
+| 公開サイトのProductionの変数は `GTM_ID`・`CLARITY_ID`・microCMSのみ(GA4はGTMの中) | 同上 |
+| ClaudeのCloudflareトークンはD1と Workersの設定の読み取りはできるが、KV・ゾーンの分析(GraphQL)・Workersのログは読めない | Cloudflare APIの応答(10000 / Forbidden) |
+
 ## この部の運用値(外部の統計ではない)
 
 - 異常値の z の閾値(2・3)とλの下限(20)、計測停止の判定(λ≥5で0):ポアソン分布の近似で置いた社内の初期値

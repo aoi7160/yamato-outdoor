@@ -245,4 +245,131 @@ assert.ok(pd.dropped.some((x) => x.includes('タグ')) && pd.dropped.some((x) =>
 await assert.rejects(() => putDraft({ MICROCMS_SERVICE_DOMAIN: 'yamato' }, art2), /MICROCMS_WRITE_KEY/);
 await assert.rejects(() => putDraft(cenv, { ...art2, slug: '../x' }), /スラッグ/);
 console.log('cms: OK');
+
+// --- BI(server/bi.js):取り込み → D1 → 集計 / 健康診断 ---
+{
+  const { syncRange, queryBi, diagnose, isAiSource, explainGoogle } = await import('../server/bi.js');
+  assert.equal(isAiSource('chatgpt.com'), true);
+  assert.equal(isAiSource('www.perplexity.ai'), true);
+  assert.equal(isAiSource('google'), false);
+  assert.match(explainGoogle(400, 'invalid_grant: Invalid JWT Signature.', '認証').cause, /鍵が無効/);
+  assert.match(explainGoogle(403, 'User does not have sufficient permissions for this property.', 'GA4').cause, /権限/);
+  assert.match(explainGoogle(403, 'Google Analytics Data API has not been used in project 1 before or it is disabled', 'GA4').cause, /APIが無効/);
+
+  const benv = { DB: fakeD1(), GOOGLE_SERVICE_ACCOUNT_JSON: genv.GOOGLE_SERVICE_ACCOUNT_JSON, GA4_PROPERTY_ID: '123', BING_API_KEY: 'b' };
+  benv.DB.batch = async (stmts) => { for (const x of stmts) await x.run(); };
+  const row = (dims, mets) => ({ dimensionValues: dims.map((value) => ({ value })), metricValues: mets.map((v) => ({ value: String(v) })) });
+  let gaBatch = 0;
+  routes = {
+    'oauth2.googleapis.com/token': { access_token: 'tok', expires_in: 3600 },
+    '/metadata': { dimensions: [{ apiName: 'date' }, { apiName: 'customEvent:cv_id' }, { apiName: 'customEvent:cv_stage' }, { apiName: 'customEvent:link_domain' }, { apiName: 'customEvent:affiliate_network' }] },
+    ':batchRunReports': () => {
+      gaBatch++;
+      if (gaBatch % 2 === 1)
+        return Response.json({ reports: [
+          { rows: [row(['20261201'], [10, 6, 12, 8, 30, 600, 40, 90]), row(['20261202'], [20, 10, 22, 15, 50, 1200, 45, 95])] },
+          { rows: [row(['20261201', 'Organic Search'], [7]), row(['20261202', 'Organic Search'], [12]), row(['20261202', 'Referral'], [3])] },
+          { rows: [row(['20261202', 'chatgpt.com'], [2]), row(['20261202', 'google'], [12])] },
+          { rows: [row(['20261202', 'new'], [10]), row(['20261202', 'returning'], [5])] },
+          { rows: [row(['20261202', 'Japan', 'Osaka'], [6]), row(['20261202', 'Japan', 'Tokyo'], [4])] },
+        ] });
+      return Response.json({ reports: [
+        { rows: [row(['20261202', 'mobile'], [8]), row(['20261202', 'desktop'], [2])] },
+        { rows: [
+          row(['20261202', '/mountain-climbing/gear/salomon-hiking-shoes/', 'page_view'], [40]),
+          row(['20261202', '/mountain-climbing/gear/salomon-hiking-shoes/', 'article_read'], [10]),
+          row(['20261202', '/mountain-climbing/gear/salomon-hiking-shoes/', 'related_click'], [4]),
+          row(['20261202', '/', 'page_view'], [10]),
+        ] },
+        { rows: [row(['20261202', '/mountain-climbing/gear/salomon-hiking-shoes/'], [15, 900])] },
+        { rows: [row(['20261202', 'shop', 'hard'], [2]), row(['20261202', 'line', 'soft'], [1])] },
+        { rows: [row(['20261202', 'suzuri.jp', 'none'], [1]), row(['20261202', 'px.a8.net', 'a8'], [3])] },
+      ] });
+    },
+    'searchAnalytics/query': (u, init) => {
+      const dims = JSON.parse(init.body).dimensions;
+      if (dims.length === 1) return Response.json({ rows: [{ keys: ['2026-12-02'], clicks: 3, impressions: 100, position: 12 }] });
+      if (dims[1] === 'query') return Response.json({ rows: [
+        { keys: ['2026-12-02', 'サロモン 登山靴'], clicks: 2, impressions: 60, position: 8 },
+        { keys: ['2026-12-02', 'yamato outdoor'], clicks: 1, impressions: 2, position: 1 },
+        { keys: ['2026-12-02', '登山靴 選び方'], clicks: 0, impressions: 38, position: 15 },
+      ] });
+      return Response.json({ rows: [{ keys: ['2026-12-02', 'https://yamato-outdoor.com/mountain-climbing/gear/salomon-hiking-shoes/'], clicks: 3, impressions: 100, position: 12 }] });
+    },
+    'GetRankAndTrafficStats': { d: [{ Date: `/Date(${Date.parse('2026-12-02T03:00:00Z')})/`, Clicks: 1, Impressions: 9 }] },
+    'analyticsadmin.googleapis.com': { dataStreams: [{ webStreamData: { defaultUri: 'https://other-site.example', measurementId: 'G-X' } }] },
+    'webmasters/v3/sites': { siteEntry: [{ siteUrl: 'https://yamato-outdoor.com/', permissionLevel: 'siteFullUser' }] },
+    ':runReport': { rows: [row([], [0])] },
+  };
+  const s1 = await syncRange(benv, { from: '2026-12-01', to: '2026-12-02' });
+  assert.equal(s1.result.ga4.ok, true, JSON.stringify(s1.result.ga4));
+  assert.equal(s1.result.gsc.ok, true, JSON.stringify(s1.result.gsc));
+  assert.equal(s1.result.bing.ok, true, JSON.stringify(s1.result.bing));
+  // 取り直しても重複しない
+  await syncRange(benv, { from: '2026-12-01', to: '2026-12-02' });
+  const q = await queryBi(benv, { days: 7, end: '2026-12-02' });
+  const c = q.cur;
+  assert.equal(c.sessions, 34);
+  assert.equal(c.pv, 80);
+  assert.equal(c.users, 45); // 7日のユニーク(active7DayUsers の最終日)
+  assert.equal(c.newUsers, 16);
+  assert.equal(c.organicSessions, 19);
+  assert.equal(c.aiSessions, 2);
+  assert.equal(c.articlePv, 40);
+  assert.equal(c.articleReads, 10);
+  assert.equal(c.articleRelated, 4);
+  assert.equal(Math.round(c.kansaiShare * 100), 60);
+  assert.equal(Math.round(c.mobileShare * 100), 80);
+  assert.equal(c.shopClicks, 3); // CV枠のshop 2 + suzuri.jpへのリンク 1
+  assert.equal(c.affiliateClicks, 3);
+  assert.equal(c.softCv, 1);
+  assert.equal(c.clicks, 3);
+  assert.equal(c.impressions, 100);
+  assert.equal(c.position, 12);
+  assert.equal(c.brandClicks, 1);
+  assert.equal(c.bingImpressions, 9);
+  assert.equal(q.queryStats.count, 3);
+  assert.equal(q.queryStats.striking, 1);
+  assert.equal(q.queryStats.brand, 1);
+  assert.equal(q.aiSources[0].dim, 'chatgpt.com');
+  const art = q.pages.find((p) => p.path === '/mountain-climbing/gear/salomon-hiking-shoes/');
+  assert.equal(art.pv, 40);
+  assert.equal(art.gscImpressions, 100);
+  assert.equal(art.article, true);
+  assert.equal(q.series['ga4.sessions'].length, 14);
+  assert.equal(q.series['ga4.sessions'].at(-1), 22);
+  assert.equal(q.series['ga4.sessions'][0], null); // 取り込んでいない日は null(0ではない)
+
+  const h = await diagnose(benv);
+  const byId = Object.fromEntries(h.checks.map((x) => [x.id, x]));
+  assert.equal(byId.key.ok, true);
+  assert.equal(byId.ga4_site.ok, false); // 別サイトのプロパティを検知
+  assert.equal(byId.ga4_data.ok, false);
+  assert.equal(byId.ga4_dims.ok, false); // page_type などが未登録
+  assert.equal(byId.gsc.ok, false); // sc-domain に権限なし
+  assert.match(byId.gsc.fix, /GSC_SITE_URL/);
+  assert.equal(byId.sync.ok, true);
+
+  // 鍵が壊れているとき:取り込みは失敗を記録し、健康診断は直し方を出す
+  routes['oauth2.googleapis.com/token'] = () => Response.json({ error: 'invalid_grant', error_description: 'Invalid JWT Signature.' }, { status: 400 });
+  const benv2 = { ...benv, GOOGLE_SERVICE_ACCOUNT_JSON: JSON.stringify({ client_email: 'z@b.iam.gserviceaccount.com', private_key: pem }) };
+  const s2 = await syncRange(benv2, { from: '2026-12-03', to: '2026-12-03', parts: ['ga4'] });
+  assert.equal(s2.result.ga4.ok, false);
+  assert.match(s2.result.ga4.cause, /鍵が無効/);
+  const h2 = await diagnose(benv2);
+  assert.equal(h2.checks[0].ok, false);
+  assert.match(h2.checks[0].fix, /新しい鍵/);
+  await assert.rejects(() => syncRange(benv, { from: '2026-10-01', to: '2026-12-02' }), /31日/);
+  // 毎朝の取り込み:直近5日 + 28日ずつ遡る
+  routes['oauth2.googleapis.com/token'] = { access_token: 'tok2', expires_in: 3600 };
+  routes['pagespeedonline'] = () => new Response('{}', { status: 500 });
+  const { dailySync } = await import('../server/bi.js');
+  const ds = await dailySync(benv, new Date('2026-12-04T06:15:00+09:00'));
+  assert.equal(ds.recent.from, '2026-11-29');
+  assert.equal(ds.recent.to, '2026-12-03');
+  assert.deepEqual([ds.backfill.from, ds.backfill.to], ['2026-11-01', '2026-11-28']);
+  const ds2 = await dailySync(benv, new Date('2026-12-04T06:15:00+09:00'));
+  assert.deepEqual([ds2.backfill.from, ds2.backfill.to], ['2026-10-04', '2026-10-31']);
+  console.log('bi: OK');
+}
 console.log('ALL OK');
