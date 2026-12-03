@@ -37,6 +37,7 @@ for (const c of list.contents) {
 }
 // slug を取りに行く(管理APIの一覧には slug が無い)
 for (const c of free) {
+  await new Promise((r) => setTimeout(r, 400)); // microCMSの回数制限(429)を避ける
   const d = await (await fetch(`${CONTENT}/articles/${c.id}?draftKey=${c.draftKey}&fields=slug,title`, { headers: KEY })).json();
   c.slug = d.slug || c.id; c.title = d.title;
 }
@@ -60,6 +61,7 @@ for (let i = 0; i < free.length; i++) {
   const c = free[i]; const t = new Date(out[i]);
   const label = new Date(out[i] + 9 * 3600 * 1000).toISOString().slice(5, 16).replace('T', ' ');
   if (args.includes('--dry')) { console.log(`${label} JST  ${c.slug}  ${c.title}`); continue; }
+  await new Promise((r) => setTimeout(r, 1200)); // 管理APIは回数制限が厳しい
   const r = await fetch(`${MGMT}/contents/articles/${c.id}/reservation`, {
     method: 'PUT', headers: { ...KEY, 'content-type': 'application/json' }, body: JSON.stringify({ publishTime: t.toISOString() }),
   });
