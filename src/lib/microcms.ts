@@ -55,18 +55,29 @@ export type Article = {
   reviewRating?: number | string;
 };
 
+// 公開済みの記事だけに絞る条件。
+// microCMSのAPIキーで「下書きの全取得」がONになっていると、一覧のGETが下書き・予約待ちの記事まで返す
+// (2026-12-04に予約待ちの記事がサイトの一覧に出てしまった原因)。キーの権限に関係なく、
+// サイトのビルドでは公開日時のある記事だけを使う。
+const PUBLISHED = 'publishedAt[exists]';
+const onlyPublished = (filters?: unknown) =>
+  typeof filters === 'string' && filters ? `${PUBLISHED}[and]${filters}` : PUBLISHED;
+
 export const getArticles = async (
   queries?: Record<string, unknown>,
 ): Promise<MicroCMSListResponse<Article>> => {
   if (!client) return { contents: [], totalCount: 0, offset: 0, limit: 0 };
-  return client.getList<Article>({ endpoint: 'articles', queries });
+  return client.getList<Article>({
+    endpoint: 'articles',
+    queries: { ...queries, filters: onlyPublished(queries?.filters) },
+  });
 };
 
 export const getArticleBySlug = async (slug: string): Promise<Article | null> => {
   if (!client) return null;
   const res = await client.getList<Article>({
     endpoint: 'articles',
-    queries: { filters: `slug[equals]${slug}`, limit: 1 },
+    queries: { filters: onlyPublished(`slug[equals]${slug}`), limit: 1 },
   });
   return res.contents[0] ?? null;
 };
@@ -95,7 +106,7 @@ export const getAllArticleSlugs = async (): Promise<string[]> => {
   // fields・limit は queries の中に書かないと効かない(外に書くと既定の10件しか返らない)
   const res = await client.getList<Article>({
     endpoint: 'articles',
-    queries: { fields: 'slug', limit: 100 },
+    queries: { fields: 'slug', limit: 100, filters: PUBLISHED },
   });
   return res.contents.map((a) => a.slug);
 };
