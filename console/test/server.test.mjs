@@ -299,7 +299,12 @@ console.log('cms: OK');
     'GetRankAndTrafficStats': { d: [{ Date: `/Date(${Date.parse('2026-12-02T03:00:00Z')})/`, Clicks: 1, Impressions: 9 }] },
     'analyticsadmin.googleapis.com': { dataStreams: [{ webStreamData: { defaultUri: 'https://other-site.example', measurementId: 'G-X' } }] },
     'webmasters/v3/sites': { siteEntry: [{ siteUrl: 'https://yamato-outdoor.com/', permissionLevel: 'siteFullUser' }] },
-    ':runReport': { rows: [row([], [0])] },
+    ':runReport': (u, init) => {
+      const body = JSON.parse(init.body);
+      // 期間のユニークユーザー(dateRanges に名前を付けて聞く)
+      if (body.dateRanges?.[0]?.name) return Response.json({ rows: body.dateRanges.map((r, i) => row([r.name], [i ? 30 : 50])) });
+      return Response.json({ rows: [row([], [0])] });
+    },
   };
   const s1 = await syncRange(benv, { from: '2026-12-01', to: '2026-12-02' });
   assert.equal(s1.result.ga4.ok, true, JSON.stringify(s1.result.ga4));
@@ -311,7 +316,9 @@ console.log('cms: OK');
   const c = q.cur;
   assert.equal(c.sessions, 34);
   assert.equal(c.pv, 80);
-  assert.equal(c.users, 45); // 7日のユニーク(active7DayUsers の最終日)
+  assert.equal(c.users, 50); // 期間のユニーク(GA4に期間ごとに聞いた値)
+  assert.equal(c.usersLabel, '期間のユニーク');
+  assert.equal(q.prev.users, 30);
   assert.equal(c.newUsers, 16);
   assert.equal(c.organicSessions, 19);
   assert.equal(c.aiSessions, 2);
@@ -336,9 +343,36 @@ console.log('cms: OK');
   assert.equal(art.pv, 40);
   assert.equal(art.gscImpressions, 100);
   assert.equal(art.article, true);
-  assert.equal(q.series['ga4.sessions'].length, 14);
-  assert.equal(q.series['ga4.sessions'].at(-1), 22);
-  assert.equal(q.series['ga4.sessions'][0], null); // 取り込んでいない日は null(0ではない)
+  assert.equal(q.series['ga4.sessions'].cur.length, 7);
+  assert.equal(q.series['ga4.sessions'].prev.length, 7);
+  assert.equal(q.series['ga4.sessions'].cur.at(-1), 22);
+  assert.equal(q.series['ga4.sessions'].cur[0], null); // 取り込んでいない日は null(0ではない)
+  assert.deepEqual([q.range.prevFrom, q.range.prevTo], ['2026-11-19', '2026-11-25']);
+  assert.equal(q.prev.hasGa, false); // 比較の期間は取り込んでいない → 画面は「比較データなし」
+  assert.equal(q.queries.find((x) => x.query === '登山靴 選び方').prev.impressions, 0);
+
+  // GA4に聞けないとき(鍵なし)は、取り込み済みの7日アクティブで代える
+  const q7 = await queryBi({ ...benv, GOOGLE_SERVICE_ACCOUNT_JSON: '' }, { days: 7, end: '2026-12-02' });
+  assert.equal(q7.cur.users, 45);
+  assert.equal(q7.cur.usersLabel, '7日');
+
+  // カスタム期間・比較のしかた
+  const qc = await queryBi(benv, { from: '2026-12-01', to: '2026-12-02', compare: 'yoy' });
+  assert.equal(qc.range.days, 2);
+  assert.deepEqual([qc.range.prevFrom, qc.range.prevTo], ['2025-12-02', '2025-12-03']); // 364日前(曜日をそろえる)
+  assert.equal(qc.cur.sessions, 34);
+  const qn = await queryBi(benv, { from: '2026-12-01', to: '2026-12-02', compare: 'none' });
+  assert.equal(qn.prev, null);
+  assert.equal(qn.series['ga4.sessions'].prev, null);
+  assert.equal(qn.channels[0].prev, null);
+  const qx = await queryBi(benv, { from: '2026-12-01', to: '2026-12-02', compare: 'custom', cmpFrom: '2026-11-01' });
+  assert.deepEqual([qx.range.prevFrom, qx.range.prevTo], ['2026-11-01', '2026-11-02']);
+  await assert.rejects(() => queryBi(benv, { from: '2026-12-01', to: '2026-12-02', compare: 'custom' }), /開始日/);
+  const { resolveRange, MAX_RANGE_DAYS } = await import('../server/bi.js');
+  assert.throws(() => resolveRange({ from: '2024-01-01', to: '2026-12-02' }, '2026-12-04'), /16か月/);
+  assert.equal(resolveRange({ from: '2025-08-02', to: '2026-12-03' }, '2026-12-04').days <= MAX_RANGE_DAYS, true);
+  assert.equal(resolveRange({ from: '2026-12-01', to: '2026-12-09' }, '2026-12-04').to, '2026-12-03'); // 昨日まで
+  assert.equal(resolveRange({ days: 9999 }, '2026-12-04').days, MAX_RANGE_DAYS);
 
   const h = await diagnose(benv);
   const byId = Object.fromEntries(h.checks.map((x) => [x.id, x]));
@@ -371,6 +405,15 @@ console.log('cms: OK');
   assert.deepEqual([ds.backfill.from, ds.backfill.to], ['2026-11-01', '2026-11-28']);
   const ds2 = await dailySync(benv, new Date('2026-12-04T06:15:00+09:00'));
   assert.deepEqual([ds2.backfill.from, ds2.backfill.to], ['2026-10-04', '2026-10-31']);
+  // GA4もSearch Consoleも0行 = サイトの開設より前。そこで遡るのを終える
+  const saved = { ...routes };
+  routes[':batchRunReports'] = () => Response.json({ reports: [{}, {}, {}, {}, {}] });
+  routes['searchAnalytics/query'] = () => Response.json({});
+  const ds3 = await dailySync(benv, new Date('2026-12-04T06:15:00+09:00'));
+  assert.deepEqual([ds3.backfill.from, ds3.backfill.to], ['2026-09-06', '2026-10-03']);
+  const ds4 = await dailySync(benv, new Date('2026-12-04T06:15:00+09:00'));
+  assert.equal(ds4.backfill, null);
+  Object.assign(routes, saved);
   console.log('bi: OK');
 }
 console.log('ALL OK');

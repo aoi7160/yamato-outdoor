@@ -15,16 +15,52 @@ import Base from '../layouts/Base.astro';
   </div>
 
   <div class="panel bi-bar">
-    <div class="bi-range" role="group" aria-label="期間">
-      <button type="button" class="btn" data-days="7">7日</button>
-      <button type="button" class="btn" data-days="28">28日</button>
-      <button type="button" class="btn" data-days="90">90日</button>
+    <div class="bi-controls">
+      <div class="bi-range" role="group" aria-label="期間">
+        <button type="button" class="btn" data-days="7">7日</button>
+        <button type="button" class="btn" data-days="28">28日</button>
+        <button type="button" class="btn" data-days="90">90日</button>
+        <button type="button" class="btn" data-custom-toggle aria-expanded="false">カスタム</button>
+      </div>
+      <label class="bi-select">比較
+        <select data-compare>
+          <option value="prev">直前の期間</option>
+          <option value="yoy">前年同期(曜日をそろえる)</option>
+          <option value="custom">開始日を指定</option>
+          <option value="none">比較しない</option>
+        </select>
+      </label>
+      <label class="bi-select" data-cmp-wrap hidden>比較の開始日 <input type="date" data-cmp-from /></label>
+      <div class="bi-range" role="group" aria-label="グラフの単位">
+        <button type="button" class="btn btn--tiny" data-grain="day">日</button>
+        <button type="button" class="btn btn--tiny" data-grain="week">週</button>
+        <button type="button" class="btn btn--tiny" data-grain="month">月</button>
+      </div>
+      <div class="bi-actions">
+        <button type="button" class="btn" data-sync>いま取り込む</button>
+        <button type="button" class="btn" data-health>診断する</button>
+      </div>
     </div>
-    <p class="note" data-range>読み込んでいます…</p>
-    <div class="bi-actions">
-      <button type="button" class="btn" data-sync>いま取り込む</button>
-      <button type="button" class="btn" data-health>診断する</button>
-    </div>
+    <form class="bi-custom" data-custom hidden>
+      <div class="bi-custom__dates">
+        <label>開始 <input type="date" name="from" required /></label>
+        <span aria-hidden="true">〜</span>
+        <label>終了 <input type="date" name="to" required /></label>
+        <button class="btn btn--primary" type="submit">この期間で見る</button>
+      </div>
+      <div class="bi-quick" role="group" aria-label="よく使う期間">
+        <span class="note">よく使う期間:</span>
+        <button type="button" class="btn btn--tiny" data-quick="thisMonth">今月</button>
+        <button type="button" class="btn btn--tiny" data-quick="lastMonth">先月</button>
+        <button type="button" class="btn btn--tiny" data-quick="lastWeek">先週(月〜日)</button>
+        <button type="button" class="btn btn--tiny" data-quick="thisYear">今年</button>
+        <button type="button" class="btn btn--tiny" data-quick="m3">直近3か月</button>
+        <button type="button" class="btn btn--tiny" data-quick="m12">直近12か月</button>
+        <button type="button" class="btn btn--tiny" data-quick="m16">直近16か月(最長)</button>
+      </div>
+      <p class="note" data-custom-note>最長16か月まで。終わりの日は昨日まで(今日の分は翌朝に取り込まれます)。</p>
+    </form>
+    <p class="note bi-range-note" data-range>読み込んでいます…</p>
   </div>
 
   <details class="panel bi-health" data-health-panel>
@@ -35,21 +71,71 @@ import Base from '../layouts/Base.astro';
   <div data-bi></div>
 
   <script>
-    import { bindCharts, healthHtml, renderBi, type BiData } from '../scripts/bi';
+    import { addDaysStr, autoGrain, bindCharts, healthHtml, renderBi, type BiData, type Grain } from '../scripts/bi';
     import { esc } from '../scripts/store';
 
+    const MAX_DAYS = 490; // server/bi.js の MAX_RANGE_DAYS と同じ(16か月)
     const root = document.querySelector<HTMLElement>('[data-bi]')!;
     const rangeNote = document.querySelector<HTMLElement>('[data-range]')!;
     const healthPanel = document.querySelector<HTMLDetailsElement>('[data-health-panel]')!;
     const healthBody = document.querySelector<HTMLElement>('[data-health-body]')!;
     const syncBtn = document.querySelector<HTMLButtonElement>('[data-sync]')!;
     const healthBtn = document.querySelector<HTMLButtonElement>('[data-health]')!;
-    const KEY = 'basecamp:bi-days';
-    let days = 28;
-    try {
-      days = Number(localStorage.getItem(KEY)) || 28;
-    } catch {
-      /* 保存できない環境 */
+    const customToggle = document.querySelector<HTMLButtonElement>('[data-custom-toggle]')!;
+    const customForm = document.querySelector<HTMLFormElement>('[data-custom]')!;
+    const customNote = document.querySelector<HTMLElement>('[data-custom-note]')!;
+    const fromIn = customForm.elements.namedItem('from') as HTMLInputElement;
+    const toIn = customForm.elements.namedItem('to') as HTMLInputElement;
+    const compareSel = document.querySelector<HTMLSelectElement>('[data-compare]')!;
+    const cmpWrap = document.querySelector<HTMLElement>('[data-cmp-wrap]')!;
+    const cmpFromIn = document.querySelector<HTMLInputElement>('[data-cmp-from]')!;
+
+    /* ---- 表示の状態。URLにも載せる(リンクを送れば同じ期間・比較で開ける) ---- */
+    type View = { days?: number; from?: string; to?: string; compare: string; cmpFrom?: string; grain?: Grain | null };
+    const KEY = 'basecamp:bi-view';
+    const jst = (n = 0) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Tokyo' }).format(new Date(Date.now() - n * 86_400_000));
+    const isDate = (s: unknown): s is string => typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s);
+    const span = (f: string, t: string) => Math.round((Date.parse(t) - Date.parse(f)) / 86_400_000) + 1;
+
+    function readView(): View {
+      const u = new URLSearchParams(location.search);
+      if (u.has('days') || u.has('from')) {
+        return {
+          days: Number(u.get('days')) || undefined,
+          from: isDate(u.get('from')) ? u.get('from')! : undefined,
+          to: isDate(u.get('to')) ? u.get('to')! : undefined,
+          compare: u.get('compare') ?? 'prev',
+          cmpFrom: isDate(u.get('cmpFrom')) ? u.get('cmpFrom')! : undefined,
+          grain: (['day', 'week', 'month'] as const).find((g) => g === u.get('grain')) ?? null,
+        };
+      }
+      try {
+        const v = JSON.parse(localStorage.getItem(KEY) ?? 'null');
+        if (v && typeof v === 'object') return { compare: 'prev', ...v };
+        const old = Number(localStorage.getItem('basecamp:bi-days'));
+        if (old) return { days: old, compare: 'prev' };
+      } catch {
+        /* 保存できない環境 */
+      }
+      return { days: 28, compare: 'prev' };
+    }
+    let view = readView();
+    let last: BiData | null = null;
+
+    function saveView() {
+      const u = new URLSearchParams();
+      if (view.from && view.to) (u.set('from', view.from), u.set('to', view.to));
+      else u.set('days', String(view.days ?? 28));
+      if (view.compare !== 'prev') u.set('compare', view.compare);
+      if (view.compare === 'custom' && view.cmpFrom) u.set('cmpFrom', view.cmpFrom);
+      if (view.grain) u.set('grain', view.grain);
+      history.replaceState(null, '', `${location.pathname}?${u}`);
+      try {
+        localStorage.setItem(KEY, JSON.stringify(view));
+      } catch {
+        /* 保存できない環境 */
+      }
+      return u;
     }
 
     async function api(path: string, init?: RequestInit) {
@@ -71,20 +157,27 @@ import Base from '../layouts/Base.astro';
       return `最後の取り込み ${fmtAt(s.at)}(${parts.join('・')})`;
     }
 
-    async function load() {
-      document.querySelectorAll<HTMLButtonElement>('[data-days]').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.days) === days)));
-      const r = await api(`/api/bi?days=${days}`);
-      if (!r.ok) {
-        rangeNote.textContent = r.configured === false ? `データベース(D1)が未接続です:${(r.missing ?? []).join('・')}` : `読み込めませんでした:${r.error ?? ''}`;
-        root.innerHTML = '';
-        return;
+    const grainOf = (d: BiData) => view.grain ?? autoGrain(d.range.days);
+
+    function syncControls() {
+      const custom = !!(view.from && view.to);
+      document.querySelectorAll<HTMLButtonElement>('[data-days]').forEach((b) => b.setAttribute('aria-pressed', String(!custom && Number(b.dataset.days) === view.days)));
+      customToggle.setAttribute('aria-pressed', String(custom));
+      compareSel.value = view.compare;
+      cmpWrap.hidden = view.compare !== 'custom';
+      if (view.cmpFrom) cmpFromIn.value = view.cmpFrom;
+      const min = jst(MAX_DAYS);
+      for (const i of [fromIn, toIn, cmpFromIn]) {
+        i.min = i === cmpFromIn ? '2020-01-01' : min;
+        i.max = jst(1);
       }
-      const d = r.data as BiData;
-      const cov = d.coverage.map((c) => `${c.source.toUpperCase()} ${c.min}〜${c.max}`).join(' / ');
-      rangeNote.innerHTML = `${esc(d.range.from)}〜${esc(d.range.to)}(${d.range.days}日)と、その前の${d.range.days}日を比較。${esc(syncLine(d))}${cov ? `<br>取り込み済み:${esc(cov)}` : ''}`;
-      healthBody.innerHTML = healthHtml(d.health);
-      if (d.health?.checks?.some((c) => c.ok === false) || !d.lastSync) healthPanel.open = true;
-      root.innerHTML = renderBi(d);
+    }
+
+    function paint() {
+      if (!last) return;
+      const g = grainOf(last);
+      document.querySelectorAll<HTMLButtonElement>('[data-grain]').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.grain === g)));
+      root.innerHTML = renderBi(last, { grain: g });
       bindCharts(root);
       root.querySelector('[data-copy-kit]')?.addEventListener('click', async (e) => {
         const text = root.querySelector('[data-kit]')?.textContent ?? '';
@@ -97,15 +190,109 @@ import Base from '../layouts/Base.astro';
       });
     }
 
+    async function load() {
+      syncControls();
+      const u = saveView();
+      rangeNote.textContent = '読み込んでいます…';
+      const r = await api(`/api/bi?${u}`);
+      if (!r.ok) {
+        rangeNote.textContent = r.configured === false ? `データベース(D1)が未接続です:${(r.missing ?? []).join('・')}` : `読み込めませんでした:${r.error ?? ''}`;
+        root.innerHTML = '';
+        return;
+      }
+      const d = (last = r.data as BiData);
+      if (!fromIn.value) fromIn.value = d.range.from;
+      if (!toIn.value) toIn.value = d.range.to;
+      const ga = d.coverage.find((c) => c.source === 'ga4');
+      const cov = d.coverage.filter((c) => c.source !== 'psi').map((c) => `${c.source.toUpperCase()} ${c.min}〜${c.max}`).join(' / ');
+      const gap = ga && d.range.from < ga.min ? `<br><span class="bi-flag">${esc(d.range.from)}〜${esc(addDaysStr(ga.min, -1))} はまだ取り込んでいません(毎朝28日ずつ遡って、16か月前まで自動で埋まります。サイトの開設より前は0のまま)。</span>` : '';
+      const cmp = d.range.prevFrom ? `${esc(d.range.compareLabel)}(${esc(d.range.prevFrom)}〜${esc(d.range.prevTo ?? '')})と比較` : '比較なし';
+      rangeNote.innerHTML = `<strong>${esc(d.range.from)}〜${esc(d.range.to)}</strong>(${d.range.days}日)・${cmp}。${esc(syncLine(d))}${cov ? `<br>取り込み済み:${esc(cov)}` : ''}${gap}`;
+      healthBody.innerHTML = healthHtml(d.health);
+      if (d.health?.checks?.some((c) => c.ok === false) || !d.lastSync) healthPanel.open = true;
+      paint();
+    }
+
+    /* ---- 期間 ---- */
     document.querySelectorAll<HTMLButtonElement>('[data-days]').forEach((b) =>
       b.addEventListener('click', () => {
-        days = Number(b.dataset.days);
-        try {
-          localStorage.setItem(KEY, String(days));
-        } catch {
-          /* 保存できない環境 */
-        }
+        view = { ...view, days: Number(b.dataset.days), from: undefined, to: undefined, grain: null };
+        customForm.hidden = true;
+        customToggle.setAttribute('aria-expanded', 'false');
         load();
+      }),
+    );
+    customToggle.addEventListener('click', () => {
+      customForm.hidden = !customForm.hidden;
+      customToggle.setAttribute('aria-expanded', String(!customForm.hidden));
+      if (!customForm.hidden && last) ((fromIn.value = last.range.from), (toIn.value = last.range.to), fromIn.focus());
+    });
+    function applyCustom(f: string, t: string) {
+      if (!isDate(f) || !isDate(t)) return void (customNote.textContent = '開始と終了の日付を入れてください。');
+      if (f > t) [f, t] = [t, f];
+      if (t > jst(1)) t = jst(1);
+      if (span(f, t) > MAX_DAYS) return void (customNote.innerHTML = `<span class="bi-bad">長すぎます(${span(f, t)}日)。最長16か月(${MAX_DAYS}日)までです。</span>`);
+      customNote.textContent = `${span(f, t)}日。最長16か月まで。終わりの日は昨日まで(今日の分は翌朝に取り込まれます)。`;
+      fromIn.value = f;
+      toIn.value = t;
+      view = { ...view, from: f, to: t, days: undefined, grain: null };
+      load();
+    }
+    customForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      applyCustom(fromIn.value, toIn.value);
+    });
+    const monthsAgo = (d: string, m: number) => {
+      const [y, mo, da] = d.split('-').map(Number);
+      const t = new Date(Date.UTC(y, mo - 1 - m, 1));
+      const last = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate();
+      return new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), Math.min(da, last))).toISOString().slice(0, 10);
+    };
+    customForm.querySelectorAll<HTMLButtonElement>('[data-quick]').forEach((b) =>
+      b.addEventListener('click', () => {
+        const y = jst(1);
+        const today = jst(0);
+        const q = b.dataset.quick;
+        if (q === 'thisMonth') return applyCustom(`${today.slice(0, 8)}01`, y);
+        if (q === 'lastMonth') {
+          const first = monthsAgo(`${today.slice(0, 8)}01`, 1);
+          return applyCustom(first, addDaysStr(`${today.slice(0, 8)}01`, -1));
+        }
+        if (q === 'lastWeek') {
+          const dow = (new Date(`${today}T00:00:00Z`).getUTCDay() + 6) % 7; // 月曜=0
+          const mon = addDaysStr(today, -dow - 7);
+          return applyCustom(mon, addDaysStr(mon, 6));
+        }
+        if (q === 'thisYear') return applyCustom(`${today.slice(0, 4)}-01-01`, y);
+        const m = { m3: 3, m12: 12, m16: 16 }[q ?? ''] ?? 3;
+        let f = addDaysStr(monthsAgo(y, m), 1);
+        if (span(f, y) > MAX_DAYS) f = addDaysStr(y, -(MAX_DAYS - 1));
+        applyCustom(f, y);
+      }),
+    );
+
+    /* ---- 比較 ---- */
+    compareSel.addEventListener('change', () => {
+      view = { ...view, compare: compareSel.value };
+      if (view.compare === 'custom') {
+        cmpWrap.hidden = false;
+        if (!view.cmpFrom && last) view.cmpFrom = addDaysStr(last.range.from, -last.range.days);
+        cmpFromIn.value = view.cmpFrom ?? '';
+      }
+      load();
+    });
+    cmpFromIn.addEventListener('change', () => {
+      if (!isDate(cmpFromIn.value)) return;
+      view = { ...view, cmpFrom: cmpFromIn.value };
+      load();
+    });
+
+    /* ---- グラフの単位(描き直すだけ。取り直さない) ---- */
+    document.querySelectorAll<HTMLButtonElement>('[data-grain]').forEach((b) =>
+      b.addEventListener('click', () => {
+        view = { ...view, grain: b.dataset.grain as Grain };
+        saveView();
+        paint();
       }),
     );
 
@@ -113,11 +300,10 @@ import Base from '../layouts/Base.astro';
     syncBtn.addEventListener('click', async () => {
       syncBtn.disabled = true;
       syncBtn.textContent = '取り込み中…';
-      const ymd = (n: number) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Tokyo' }).format(new Date(Date.now() - n * 86_400_000));
       const r = await api('/api/bi/sync', {
         method: 'POST',
         headers: { 'content-type': 'application/json', 'X-BaseCamp': '1' },
-        body: JSON.stringify({ from: ymd(5), to: ymd(1) }),
+        body: JSON.stringify({ from: jst(5), to: jst(1) }),
       });
       syncBtn.disabled = false;
       syncBtn.textContent = 'いま取り込む';
@@ -158,9 +344,72 @@ import Base from '../layouts/Base.astro';
     gap: 0.75rem 1rem;
     margin-bottom: 1rem;
   }
-  .bi-bar > .note {
-    flex: 1 1 18rem;
+  .bi-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .bi-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem 1rem;
+  }
+  .bi-controls .bi-actions {
+    margin-left: auto;
+  }
+  .bi-range-note {
     margin: 0;
+  }
+  .bi-select,
+  .bi-custom__dates label {
+    white-space: nowrap;
+  }
+  .bi-select {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-size: 0.8125rem;
+    color: var(--ink-mute);
+  }
+  .bi-select select,
+  .bi-custom input[type='date'],
+  .bi-select input[type='date'] {
+    font: inherit;
+    color: var(--ink-strong);
+    background: rgba(8, 11, 16, 0.5);
+    border: 1px solid var(--line-soft);
+    border-radius: 0.4rem;
+    padding: 0.3rem 0.45rem;
+    color-scheme: dark;
+  }
+  .bi-custom {
+    display: grid;
+    gap: 0.5rem;
+    padding: 0.75rem;
+    border: 1px solid var(--line-soft);
+    border-radius: 0.6rem;
+  }
+  .bi-custom[hidden] {
+    display: none;
+  }
+  .bi-custom__dates,
+  .bi-quick {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem 0.6rem;
+    font-size: 0.8125rem;
+  }
+  .bi-custom__dates label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+  }
+  .bi-custom .note {
+    margin: 0;
+  }
+  .bi-range .btn[aria-pressed='true'].btn--tiny {
+    color: #fff;
   }
   .bi-range,
   .bi-actions {
@@ -283,6 +532,56 @@ import Base from '../layouts/Base.astro';
   .bi-delta {
     color: var(--ink-faint);
     font-variant-numeric: tabular-nums;
+  }
+  .bi-tile__prev {
+    color: var(--ink-faint);
+    font-variant-numeric: tabular-nums;
+  }
+  .bi-table .bi-delta {
+    font-size: 0.6875rem;
+  }
+  .bi-table .bi-delta--up::before,
+  .bi-table .bi-delta--down::before {
+    content: '';
+  }
+  .bi-prelim {
+    fill: rgba(255, 255, 255, 0.045);
+  }
+  .bi-mark {
+    fill: var(--amber);
+  }
+  .bi-line__dot {
+    fill: var(--frost);
+  }
+  .bi-key-mark {
+    margin-left: 0.6rem;
+    color: var(--amber);
+    font-size: 0.625rem;
+  }
+  .bi-legend .bi-key--partial {
+    margin-left: 0.6rem;
+    border-top-style: dotted;
+    opacity: 0.55;
+  }
+  .bi-line__partial {
+    fill: none;
+    stroke: var(--frost);
+    stroke-width: 1.5;
+    stroke-dasharray: 2 4;
+    opacity: 0.55;
+  }
+  .bi-line__dot--partial {
+    fill: var(--panel-solid);
+    stroke: var(--frost);
+    stroke-width: 1.5;
+  }
+  .bi-lost {
+    margin-top: 0.75rem;
+  }
+  .bi-lost > summary {
+    cursor: pointer;
+    font-size: 0.875rem;
+    color: var(--ink-mute);
   }
   .bi-delta--up {
     color: var(--ember-soft);
@@ -458,6 +757,9 @@ import Base from '../layouts/Base.astro';
     white-space: pre-wrap;
   }
   @media (max-width: 30rem) {
+    .bi-controls .bi-actions {
+      margin-left: 0;
+    }
     .bi-bars li {
       grid-template-columns: minmax(4rem, 6rem) minmax(2rem, 1fr) auto;
     }

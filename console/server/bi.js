@@ -22,6 +22,7 @@
  */
 import { googleToken, readServiceAccount } from './google.js';
 import { CONNECTORS, ymd } from './connectors.js';
+import { getCached, putCached } from './cache.js';
 import { ensureSchema } from './db.js';
 import { newId } from './schema.js';
 
@@ -30,8 +31,9 @@ const addDays = (date, n) => ymd(new Date(Date.parse(`${date}T12:00:00+09:00`) +
 const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(String(s ?? ''));
 const daysBetween = (a, b) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / DAY);
 
-/** 過去分をどこまで遡って埋めるか(日)。Search Consoleは16か月まで遡れるが、BIで見るのは前年比まで要らないので120日 */
-export const BACKFILL_DAYS = 120;
+/** 過去分をどこまで遡って埋めるか(日)。Search Consoleが遡れる16か月まで(BIのカスタム期間の最長と同じ)。
+ *  サイトの開設より前(GA4・Search Consoleとも0行)に届いたら、そこで遡るのをやめる */
+export const BACKFILL_DAYS = 490;
 const CHUNK = 28;
 
 /** AI検索・AIアシスタントからの流入とみなす参照元(公開サイトの src/components/Analytics.astro の AI_HOSTS と同じ) */
@@ -423,7 +425,11 @@ export async function dailySync(env, now = new Date()) {
       const bTo = addDays(done, -1);
       const bFrom = [addDays(bTo, -(CHUNK - 1)), limit].sort().pop();
       backfill = await syncRange(env, { from: bFrom, to: bTo, trigger: 'backfill' });
-      if (Object.values(backfill.result).some((r) => r.ok)) await setMeta(env, 'backfilled_to', { date: bFrom });
+      if (Object.values(backfill.result).some((r) => r.ok)) {
+        // GA4もSearch Consoleも1行も無い = サイトの開設より前。そこで遡るのを終える
+        const empty = backfill.result.ga4?.ok && backfill.result.gsc?.ok && !backfill.result.ga4.rows && !backfill.result.gsc.rows;
+        await setMeta(env, 'backfilled_to', { date: empty ? limit : bFrom, ...(empty ? { floor: bTo } : {}) });
+      }
     }
   }
 
@@ -589,145 +595,312 @@ export async function diagnose(env) {
 
 /* ---------- 画面用の集計 ---------- */
 
-const sum = (rows, metric, from, to, filter = () => true) =>
-  rows.filter((r) => r.metric === metric && r.date >= from && r.date <= to && filter(r)).reduce((t, r) => t + r.value, 0);
+/** 1回に見られる期間の最長(日)。Search Consoleが遡れる16か月に合わせる */
+export const MAX_RANGE_DAYS = 490;
+
+/** 比較のしかた。yoy は364日前(52週前)にずらして曜日をそろえる(週末に検索が増えるので、日付ではなく曜日で合わせる) */
+export const COMPARE = {
+  prev: '直前の期間',
+  yoy: '前年同期(曜日をそろえる)',
+  custom: '指定した期間',
+  none: '比較しない',
+};
 
 /**
- * 期間(終わりの日から days 日)と、その前の同じ長さの期間を集計して返す。
- * @param {{ days?: number, end?: string }} o
+ * 画面の期間と比較の期間を決める。
+ * @param {{ days?: unknown, end?: unknown, from?: unknown, to?: unknown, compare?: unknown, cmpFrom?: unknown }} q
+ * @param {string} today 日本時間の今日(YYYY-MM-DD)
  */
-export async function queryBi(env, { days = 28, end } = {}) {
-  await ensureSchema(env);
-  const n = Math.min(Math.max(Number(days) || 28, 7), 120);
-  const to = isDate(end) ? end : addDays(ymd(), -1);
-  const from = addDays(to, -(n - 1));
-  const prevTo = addDays(from, -1);
-  const prevFrom = addDays(prevTo, -(n - 1));
-
-  const { results: rows } = await env.DB.prepare('SELECT date, source, metric, dim, value FROM bi_daily WHERE date BETWEEN ? AND ?').bind(prevFrom, to).all();
-  const src = (s) => rows.filter((r) => r.source === s);
-  const ga = src('ga4');
-  const gs = src('gsc');
-  const bg = src('bing');
-
-  // 日別の推移(期間の分だけ)
-  const dates = [];
-  for (let d = prevFrom; d <= to; d = addDays(d, 1)) dates.push(d);
-  const series = {};
-  const SERIES = { ga4: ['users', 'new_users', 'sessions', 'pv', 'engaged_sessions'], gsc: ['clicks', 'impressions'], bing: ['clicks', 'impressions'] };
-  for (const [s, metrics] of Object.entries(SERIES)) {
-    for (const m of metrics) {
-      const map = new Map(rows.filter((r) => r.source === s && r.metric === m && r.dim === '').map((r) => [r.date, r.value]));
-      series[`${s}.${m}`] = dates.map((d) => (map.has(d) ? map.get(d) : null));
-    }
+export function resolveRange(q, today = ymd()) {
+  const yesterday = addDays(today, -1);
+  let from;
+  let to;
+  if (isDate(q.from) && isDate(q.to)) {
+    [from, to] = [String(q.from), String(q.to)].sort();
+    if (to > yesterday) to = yesterday;
+    if (from > to) from = to;
+  } else {
+    const n = Math.min(Math.max(Math.round(Number(q.days)) || 28, 1), MAX_RANGE_DAYS);
+    to = isDate(q.end) && String(q.end) <= yesterday ? String(q.end) : yesterday;
+    from = addDays(to, -(n - 1));
   }
-  const aiByDate = new Map();
-  for (const r of ga) if (r.metric === 'ai_source_sessions') aiByDate.set(r.date, (aiByDate.get(r.date) ?? 0) + r.value);
-  series['ga4.ai_sessions'] = dates.map((d) => (ga.some((r) => r.date === d && r.metric === 'sessions') ? (aiByDate.get(d) ?? 0) : null));
+  if (daysBetween(from, to) + 1 > MAX_RANGE_DAYS) throw Object.assign(new Error(`期間は最長16か月(${MAX_RANGE_DAYS}日)までです`), { status: 400 });
+  const days = daysBetween(from, to) + 1;
+  const compare = Object.hasOwn(COMPARE, String(q.compare)) ? String(q.compare) : 'prev';
+  let prevFrom = null;
+  let prevTo = null;
+  if (compare === 'prev') {
+    prevTo = addDays(from, -1);
+    prevFrom = addDays(prevTo, -(days - 1));
+  } else if (compare === 'yoy') {
+    prevFrom = addDays(from, -364);
+    prevTo = addDays(to, -364);
+  } else if (compare === 'custom') {
+    if (!isDate(q.cmpFrom)) throw Object.assign(new Error('比較する期間の開始日を指定してください'), { status: 400 });
+    prevFrom = String(q.cmpFrom);
+    prevTo = addDays(prevFrom, days - 1);
+  }
+  return { from, to, days, compare, compareLabel: COMPARE[compare], prevFrom, prevTo, today };
+}
 
-  const at = (rowsOf, metric, date) => rowsOf.find((r) => r.metric === metric && r.dim === '' && r.date === date)?.value ?? null;
-  const period = (f, t) => {
-    const g = (m, filter) => sum(ga, m, f, t, filter ?? ((r) => r.dim === ''));
-    const sessions = g('sessions');
-    const s = (m) => sum(gs, m, f, t, (r) => r.dim === '');
+const datesOf = (f, t) => {
+  const out = [];
+  for (let d = f; d <= t; d = addDays(d, 1)) out.push(d);
+  return out;
+};
+
+/**
+ * 期間内のユニークユーザー(GA4のアクティブユーザー)。日別の値を足すと重複するので、期間ごとにGA4へ聞く。
+ * 確定した期間は7日・速報を含む期間は3時間キャッシュする(画面を開くたびにGoogleへは行かない)。失敗したら null。
+ */
+async function liveUsers(env, ranges) {
+  if (!env.GOOGLE_SERVICE_ACCOUNT_JSON || !ga4Prop(env) || !ranges.length) return null;
+  const key = `bi-users:${ga4Prop(env)}:${ranges.map((r) => r.join('_')).join(',')}`;
+  const hit = await getCached(env, key);
+  if (Array.isArray(hit)) return hit;
+  try {
+    const rep = await Promise.race([
+      ga4Call(env, ':runReport', {
+        dateRanges: ranges.map(([startDate, endDate], i) => ({ startDate, endDate, name: `r${i}` })),
+        metrics: [{ name: 'activeUsers' }],
+      }),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('timeout')), 5000)),
+    ]);
+    const out = ranges.map((_, i) => {
+      const row = (rep.rows ?? []).find((r) => (r.dimensionValues?.[0]?.value || 'r0') === `r${i}`);
+      return row ? mv(row, 0) : 0;
+    });
+    const settled = ranges.every(([, t]) => t < addDays(ymd(), -2));
+    const pending = [];
+    putCached(env, key, out, settled ? 7 * 86400 : 3 * 3600, (p) => pending.push(p));
+    await Promise.allSettled(pending);
+    return out;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * 期間内に公開した記事(microCMSの publishedAt)。推移の図に「この日に公開」の印を付け、Do(公開)とCheck(数字)をつなぐ。
+ * 読み取りのキーが無ければ空。1時間キャッシュ。
+ */
+async function publishedArticles(env) {
+  const keyHeader = env.MICROCMS_API_KEY || env.MICROCMS_WRITE_KEY;
+  if (!env.MICROCMS_SERVICE_DOMAIN || !keyHeader) return [];
+  const hit = await getCached(env, 'bi-published');
+  if (Array.isArray(hit)) return hit;
+  const out = [];
+  try {
+    for (let offset = 0; offset < 1000; offset += 100) {
+      const res = await fetch(
+        `https://${env.MICROCMS_SERVICE_DOMAIN}.microcms.io/api/v1/articles?fields=title,slug,publishedAt&orders=-publishedAt&limit=100&offset=${offset}`,
+        { headers: { 'X-MICROCMS-API-KEY': keyHeader } },
+      );
+      if (!res.ok) break;
+      const j = await res.json();
+      for (const a of j.contents ?? []) if (a.publishedAt) out.push({ date: ymd(new Date(a.publishedAt)), title: String(a.title ?? ''), slug: String(a.slug ?? '') });
+      if (offset + 100 >= (j.totalCount ?? 0)) break;
+    }
+  } catch {
+    return out;
+  }
+  const pending = [];
+  putCached(env, 'bi-published', out, 3600, (p) => pending.push(p));
+  await Promise.allSettled(pending);
+  return out;
+}
+
+/**
+ * 期間と比較の期間を集計して返す。集計はD1の GROUP BY で行う(16か月を選んでも、行を全部はWorkerに持ってこない)。
+ * @param {{ days?: unknown, end?: unknown, from?: unknown, to?: unknown, compare?: unknown, cmpFrom?: unknown }} q
+ */
+export async function queryBi(env, q = {}) {
+  await ensureSchema(env);
+  const range = resolveRange(q);
+  const { from, to, days: n, prevFrom, prevTo } = range;
+  const hasCmp = !!prevFrom;
+  const curDates = datesOf(from, to);
+  const prevDates = hasCmp ? datesOf(prevFrom, prevTo) : [];
+
+  // 期間ごとの合計(出どころ×指標×内訳)
+  const totals = async (f, t) =>
+    (await env.DB.prepare(`SELECT source, metric, dim, SUM(value) v, COUNT(DISTINCT date) days FROM bi_daily WHERE date BETWEEN ? AND ? AND source IN ('ga4', 'gsc', 'bing') GROUP BY source, metric, dim`).bind(f, t).all()).results;
+  const [curRows, prevRows] = await Promise.all([totals(from, to), hasCmp ? totals(prevFrom, prevTo) : []]);
+
+  // 日別の推移(図に出すものだけ)
+  const SERIES = { ga4: ['users', 'new_users', 'sessions', 'pv', 'engaged_sessions'], gsc: ['clicks', 'impressions'], bing: ['clicks', 'impressions'] };
+  const metricList = [...new Set(Object.values(SERIES).flat())].map((m) => `'${m}'`).join(', ');
+  const { results: sRows } = await env.DB.prepare(
+    `SELECT date, source, metric, SUM(value) v FROM bi_daily
+     WHERE (date BETWEEN ? AND ? OR date BETWEEN ? AND ?) AND ((dim = '' AND metric IN (${metricList})) OR (source = 'ga4' AND metric = 'ai_source_sessions'))
+     GROUP BY date, source, metric`,
+  ).bind(from, to, prevFrom ?? from, prevTo ?? to).all();
+  const byKey = new Map(sRows.map((r) => [`${r.source}.${r.metric}.${r.date}`, r.v]));
+  const pick = (key, list) => list.map((d) => (byKey.has(`${key}.${d}`) ? byKey.get(`${key}.${d}`) : null));
+  const series = {};
+  for (const [s, metrics] of Object.entries(SERIES)) for (const m of metrics) series[`${s}.${m}`] = { cur: pick(`${s}.${m}`, curDates), prev: hasCmp ? pick(`${s}.${m}`, prevDates) : null };
+  const ai = (list) => list.map((d) => (byKey.has(`ga4.sessions.${d}`) ? (byKey.get(`ga4.ai_source_sessions.${d}`) ?? 0) : null));
+  series['ga4.ai_sessions'] = { cur: ai(curDates), prev: hasCmp ? ai(prevDates) : null };
+
+  // 期間のユニークユーザー:GA4に期間ごとに聞く。聞けなければ、終わりの日の7日/28日アクティブ(取り込み済み)で代える
+  const live = await liveUsers(env, hasCmp ? [[from, to], [prevFrom, prevTo]] : [[from, to]]);
+  const windowUsers = async (t) => {
+    const { results } = await env.DB.prepare(`SELECT metric, value FROM bi_daily WHERE source = 'ga4' AND dim = '' AND date = ? AND metric IN ('users_7d', 'users_28d')`).bind(t).all();
+    return Object.fromEntries(results.map((r) => [r.metric, r.value]));
+  };
+
+  const period = async (rows, f, t, liveValue) => {
+    const tot = (source, metric, dimOk = (d) => d === '') => rows.reduce((s, r) => (r.source === source && r.metric === metric && dimOk(r.dim) ? s + r.v : s), 0);
+    const g = (m, dimOk) => tot('ga4', m, dimOk);
+    const s = (m) => tot('gsc', m);
+    const any = () => true;
     const imp = s('impressions');
-    const nvr = (k) => sum(ga, 'nvr_users', f, t, (r) => r.dim === k);
-    const regionAll = sum(ga, 'region_users', f, t, () => true);
-    const kansai = sum(ga, 'region_users', f, t, (r) => r.dim.startsWith('Japan/') && KANSAI.includes(r.dim.slice(6)));
-    const mobile = sum(ga, 'device_users', f, t, (r) => r.dim === 'mobile');
-    const deviceAll = sum(ga, 'device_users', f, t, () => true);
-    const hasGa = ga.some((r) => r.date >= f && r.date <= t && r.metric === 'sessions');
-    const hasGsc = gs.some((r) => r.date >= f && r.date <= t && r.metric === 'impressions');
+    const regionAll = g('region_users', any);
+    const kansai = g('region_users', (d) => d.startsWith('Japan/') && KANSAI.includes(d.slice(6)));
+    const deviceAll = g('device_users', any);
+    const hasGa = rows.some((r) => r.source === 'ga4' && r.metric === 'sessions');
+    const hasGsc = rows.some((r) => r.source === 'gsc' && r.metric === 'impressions');
+    const hasBing = rows.some((r) => r.source === 'bing');
+    let users = liveValue ?? null;
+    let usersLabel = '期間のユニーク';
+    if (users == null && hasGa) {
+      const w = await windowUsers(t);
+      const len = daysBetween(f, t) + 1;
+      users = len <= 7 ? (w.users_7d ?? null) : (w.users_28d ?? null);
+      usersLabel = len <= 7 ? '7日' : '28日';
+    }
     return {
       hasGa,
       hasGsc,
-      users: n <= 7 ? at(ga, 'users_7d', t) : at(ga, 'users_28d', t),
-      usersWindow: n <= 7 ? 7 : 28,
+      hasBing,
+      users,
+      usersLabel,
+      gaDays: rows.find((r) => r.source === 'ga4' && r.metric === 'sessions' && r.dim === '')?.days ?? 0,
       newUsers: g('new_users'),
-      sessions,
+      sessions: g('sessions'),
       engagedSessions: g('engaged_sessions'),
       pv: g('pv'),
       engagementSec: g('engagement_sec'),
       userDays: g('users'),
-      organicSessions: sum(ga, 'channel_sessions', f, t, (r) => r.dim === 'Organic Search'),
-      directSessions: sum(ga, 'channel_sessions', f, t, (r) => r.dim === 'Direct'),
-      aiSessions: sum(ga, 'ai_source_sessions', f, t, () => true),
+      organicSessions: g('channel_sessions', (d) => d === 'Organic Search'),
+      directSessions: g('channel_sessions', (d) => d === 'Direct'),
+      aiSessions: g('ai_source_sessions', any),
       articlePv: g('article_pv'),
       articleReads: g('article_reads'),
       articleRelated: g('article_related'),
       articleToc: g('article_toc'),
-      returningUsers: nvr('returning'),
-      newVsReturningUsers: nvr('new') + nvr('returning'),
+      returningUsers: g('nvr_users', (d) => d === 'returning'),
+      newVsReturningUsers: g('nvr_users', (d) => d === 'new' || d === 'returning'),
       kansaiShare: regionAll ? kansai / regionAll : null,
-      mobileShare: deviceAll ? mobile / deviceAll : null,
-      cvClicks: sum(ga, 'event', f, t, (r) => r.dim === 'cv_click'),
-      outboundClicks: sum(ga, 'event', f, t, (r) => r.dim === 'click_outbound'),
-      affiliateClicks: sum(ga, 'outbound', f, t, (r) => !['', 'none', '(not set)'].includes(r.dim.split('|')[1] ?? '')),
+      mobileShare: deviceAll ? g('device_users', (d) => d === 'mobile') / deviceAll : null,
+      cvClicks: g('event', (d) => d === 'cv_click'),
+      outboundClicks: g('event', (d) => d === 'click_outbound'),
+      affiliateClicks: g('outbound', (d) => !['', 'none', '(not set)'].includes(d.split('|')[1] ?? '')),
       // SUZURIへの送客:記事末のCV枠(cv_id=shop)と、本文・ヘッダーからの suzuri.jp への外部リンク
-      shopClicks: sum(ga, 'cv', f, t, (r) => r.dim.split('|')[0] === 'shop') + sum(ga, 'outbound', f, t, (r) => /(^|\.)suzuri\.jp$/.test(r.dim.split('|')[0])),
-      softCv: sum(ga, 'cv', f, t, (r) => r.dim.split('|')[1] === 'soft'),
-      shares: sum(ga, 'event', f, t, (r) => r.dim === 'share'),
+      shopClicks: g('cv', (d) => d.split('|')[0] === 'shop') + g('outbound', (d) => /(^|\.)suzuri\.jp$/.test(d.split('|')[0])),
+      softCv: g('cv', (d) => d.split('|')[1] === 'soft'),
+      shares: g('event', (d) => d === 'share'),
       clicks: s('clicks'),
       impressions: imp,
       position: imp ? s('pos_x_imp') / imp : null,
       brandClicks: s('brand_clicks'),
       brandImpressions: s('brand_impressions'),
-      bingClicks: sum(bg, 'clicks', f, t),
-      bingImpressions: sum(bg, 'impressions', f, t),
+      bingClicks: tot('bing', 'clicks'),
+      bingImpressions: tot('bing', 'impressions'),
     };
   };
 
-  const breakdown = (metric, f = from, t = to) => {
-    const m = new Map();
-    for (const r of ga) if (r.metric === metric && r.date >= f && r.date <= t) m.set(r.dim, (m.get(r.dim) ?? 0) + r.value);
-    return m;
-  };
   const withPrev = (metric, limit = 20) => {
-    const cur = breakdown(metric);
-    const prev = breakdown(metric, prevFrom, prevTo);
+    const m = (rows) => {
+      const out = new Map();
+      for (const r of rows) if (r.source === 'ga4' && r.metric === metric) out.set(r.dim, (out.get(r.dim) ?? 0) + r.v);
+      return out;
+    };
+    const cur = m(curRows);
+    const prev = m(prevRows);
     return [...new Set([...cur.keys(), ...prev.keys()])]
-      .map((dim) => ({ dim, cur: cur.get(dim) ?? 0, prev: prev.get(dim) ?? 0 }))
-      .sort((a, b) => b.cur - a.cur || b.prev - a.prev)
+      .map((dim) => ({ dim, cur: cur.get(dim) ?? 0, prev: hasCmp ? (prev.get(dim) ?? 0) : null }))
+      .sort((a, b) => b.cur - a.cur || (b.prev ?? 0) - (a.prev ?? 0))
       .slice(0, limit);
   };
 
-  // ページ別(GA4)とSearch Consoleのページ別をパスで突き合わせる
-  const { results: pageRows } = await env.DB.prepare(
-    `SELECT path, SUM(pv) pv, SUM(users) users, SUM(engaged_sec) engaged_sec, SUM(reads) reads, SUM(related) related, SUM(toc) toc, SUM(cv) cv, SUM(outbound) outbound, SUM(share) share
-     FROM bi_pages WHERE date BETWEEN ? AND ? GROUP BY path ORDER BY pv DESC LIMIT 60`,
-  ).bind(from, to).all();
-  const { results: searchRows } = await env.DB.prepare(
-    `SELECT kind, key, SUM(clicks) clicks, SUM(impressions) impressions, SUM(position * impressions) pos_x_imp, MIN(date) first_seen
-     FROM bi_search WHERE date BETWEEN ? AND ? GROUP BY kind, key`,
-  ).bind(from, to).all();
-  const { results: prevQueries } = await env.DB.prepare(
-    `SELECT COUNT(DISTINCT key) n FROM bi_search WHERE kind = 'query' AND date BETWEEN ? AND ?`,
-  ).bind(prevFrom, prevTo).all();
+  // ページ別(GA4)とSearch Consoleのページ別をパスで突き合わせる。比較の期間の値も添える(落ちたページを見つけるため)
+  const pageSql = `SELECT path, SUM(pv) pv, SUM(users) users, SUM(engaged_sec) engaged_sec, SUM(reads) reads, SUM(related) related, SUM(toc) toc, SUM(cv) cv, SUM(outbound) outbound, SUM(share) share FROM bi_pages WHERE date BETWEEN ? AND ? GROUP BY path`;
+  const searchSql = `SELECT kind, key, SUM(clicks) clicks, SUM(impressions) impressions, SUM(position * impressions) pos_x_imp, MIN(date) first_seen FROM bi_search WHERE date BETWEEN ? AND ? GROUP BY kind, key`;
+  const [pageRows, searchRows, prevPageRows, prevSearchRows] = await Promise.all([
+    env.DB.prepare(`${pageSql} ORDER BY pv DESC LIMIT 60`).bind(from, to).all().then((r) => r.results),
+    env.DB.prepare(searchSql).bind(from, to).all().then((r) => r.results),
+    hasCmp ? env.DB.prepare(pageSql).bind(prevFrom, prevTo).all().then((r) => r.results) : [],
+    hasCmp ? env.DB.prepare(searchSql).bind(prevFrom, prevTo).all().then((r) => r.results) : [],
+  ]);
+  const pos = (r) => (r?.impressions ? Math.round((r.pos_x_imp / r.impressions) * 10) / 10 : null);
+  const prevPage = new Map(prevPageRows.map((r) => [r.path, r]));
+  const prevSearch = new Map(prevSearchRows.map((r) => [`${r.kind}\t${r.key}`, r]));
   const gscPages = new Map(searchRows.filter((r) => r.kind === 'page').map((r) => [r.key, r]));
-  const pos = (r) => (r.impressions ? Math.round((r.pos_x_imp / r.impressions) * 10) / 10 : null);
+  const withCmp = (p, g) => {
+    const pp = prevPage.get(p.path);
+    const pg = prevSearch.get(`page\t${p.path}`);
+    return {
+      ...p,
+      article: ARTICLE_PATH.test(p.path),
+      gscClicks: g?.clicks ?? 0,
+      gscImpressions: g?.impressions ?? 0,
+      gscPosition: g ? pos(g) : null,
+      prev: hasCmp ? { pv: pp?.pv ?? 0, gscClicks: pg?.clicks ?? 0, gscImpressions: pg?.impressions ?? 0, gscPosition: pos(pg) } : null,
+    };
+  };
   const pages = pageRows.map((p) => {
     const g = gscPages.get(p.path);
     gscPages.delete(p.path);
-    return { ...p, article: ARTICLE_PATH.test(p.path), gscClicks: g?.clicks ?? 0, gscImpressions: g?.impressions ?? 0, gscPosition: g ? pos(g) : null };
+    return withCmp(p, g);
   });
   // 検索には出ているがGA4で見られていないページも足す(インデックスはされている)
-  for (const g of gscPages.values())
-    pages.push({ path: g.key, pv: 0, users: 0, engaged_sec: 0, reads: 0, related: 0, toc: 0, cv: 0, outbound: 0, share: 0, article: ARTICLE_PATH.test(g.key), gscClicks: g.clicks, gscImpressions: g.impressions, gscPosition: pos(g) });
+  for (const g of gscPages.values()) pages.push(withCmp({ path: g.key, pv: 0, users: 0, engaged_sec: 0, reads: 0, related: 0, toc: 0, cv: 0, outbound: 0, share: 0 }, g));
 
   const queries = searchRows
     .filter((r) => r.kind === 'query')
-    .map((r) => ({ query: r.key, clicks: r.clicks, impressions: r.impressions, position: pos(r), brand: BRAND.test(r.key), firstSeen: r.first_seen }))
+    .map((r) => {
+      const pq = prevSearch.get(`query\t${r.key}`);
+      return {
+        query: r.key,
+        clicks: r.clicks,
+        impressions: r.impressions,
+        position: pos(r),
+        brand: BRAND.test(r.key),
+        firstSeen: r.first_seen,
+        prev: hasCmp ? { clicks: pq?.clicks ?? 0, impressions: pq?.impressions ?? 0, position: pos(pq) } : null,
+      };
+    })
     .sort((a, b) => b.clicks - a.clicks || b.impressions - a.impressions);
+  const curQueryKeys = new Set(queries.map((x) => x.query));
+  // 比較の期間には出ていたのに、この期間に1回も表示されなかったクエリ(順位が落ちた・季節が終わった)
+  const lostQueries = prevSearchRows
+    .filter((r) => r.kind === 'query' && !curQueryKeys.has(r.key))
+    .sort((a, b) => b.impressions - a.impressions)
+    .slice(0, 20)
+    .map((r) => ({ query: r.key, clicks: r.clicks, impressions: r.impressions, position: pos(r) }));
+  const prevQueryCount = prevSearchRows.filter((r) => r.kind === 'query').length;
 
-  const coverage = await env.DB.prepare(`SELECT source, MIN(date) min, MAX(date) max, COUNT(DISTINCT date) days FROM bi_daily GROUP BY source`).all();
-  const psi = await env.DB.prepare(`SELECT date, metric, dim, value FROM bi_daily WHERE source = 'psi' ORDER BY date DESC LIMIT 8`).all();
+  const [coverage, psi, published] = await Promise.all([
+    env.DB.prepare(`SELECT source, MIN(date) min, MAX(date) max, COUNT(DISTINCT date) days FROM bi_daily GROUP BY source`).all().then((r) => r.results),
+    env.DB.prepare(`SELECT date, metric, dim, value FROM bi_daily WHERE source = 'psi' ORDER BY date DESC LIMIT 8`).all().then((r) => r.results),
+    publishedArticles(env).catch(() => []),
+  ]);
+  const inRange = (f, t) => published.filter((a) => a.date >= f && a.date <= t);
+
+  const [cur, prev] = await Promise.all([period(curRows, from, to, live?.[0]), hasCmp ? period(prevRows, prevFrom, prevTo, live?.[1]) : null]);
+  cur.published = inRange(from, to).length;
+  if (prev) prev.published = inRange(prevFrom, prevTo).length;
 
   return {
-    range: { from, to, prevFrom, prevTo, days: n, today: ymd() },
-    dates,
+    range: { ...range, maxDays: MAX_RANGE_DAYS, minDate: addDays(range.today, -MAX_RANGE_DAYS) },
+    dates: curDates,
+    prevDates,
     series,
-    cur: period(from, to),
-    prev: period(prevFrom, prevTo),
+    cur,
+    prev,
+    publishMarks: inRange(from, to),
+    publishSource: env.MICROCMS_SERVICE_DOMAIN && (env.MICROCMS_API_KEY || env.MICROCMS_WRITE_KEY) ? 'microcms' : null,
     channels: withPrev('channel_sessions'),
     aiSources: withPrev('ai_source_sessions'),
     sources: withPrev('source_sessions', 15),
@@ -737,16 +910,18 @@ export async function queryBi(env, { days = 28, end } = {}) {
     outbound: withPrev('outbound', 15),
     pages,
     queries: queries.slice(0, 100),
+    lostQueries,
     queryStats: {
       count: queries.length,
-      prevCount: prevQueries?.[0]?.n ?? 0,
-      top3: queries.filter((q) => q.position != null && q.position <= 3).length,
-      top10: queries.filter((q) => q.position != null && q.position <= 10).length,
-      striking: queries.filter((q) => q.position != null && q.position > 10 && q.position <= 20).length,
-      brand: queries.filter((q) => q.brand).length,
+      prevCount: hasCmp ? prevQueryCount : null,
+      top3: queries.filter((x) => x.position != null && x.position <= 3).length,
+      top10: queries.filter((x) => x.position != null && x.position <= 10).length,
+      striking: queries.filter((x) => x.position != null && x.position > 10 && x.position <= 20).length,
+      brand: queries.filter((x) => x.brand).length,
+      newCount: hasCmp ? queries.filter((x) => !prevSearch.has(`query\t${x.query}`)).length : null,
     },
-    coverage: coverage.results,
-    psi: psi.results,
+    coverage,
+    psi,
     customDims: (await getMeta(env, 'ga4_custom_dims'))?.list ?? null,
     lastSync: await getMeta(env, 'last_sync'),
     health: await getMeta(env, 'health'),

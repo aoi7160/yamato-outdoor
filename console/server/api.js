@@ -6,7 +6,8 @@
  *   GET /api/connectors/<id>   … その連携の数字(連携ごとの ttl だけキャッシュ。?fresh=1 で取り直し)
  *   GET  /api/approvals        … 承認トレイ(D1)の依頼の一覧。キャッシュしない
  *   POST /api/approvals/<id>   … CEOの判断(承認 / 修正依頼 / 差し戻し / 取り消し)をD1に書き戻す
- *   GET  /api/bi?days=28       … BIタブの集計(D1に貯めた日次の数字。server/bi.js)
+ *   GET  /api/bi?days=28       … BIタブの集計(D1に貯めた日次の数字。server/bi.js)。from=&to= で任意の期間(最長16か月)、
+ *                                compare=prev|yoy|custom|none(custom は cmpFrom=)で比較のしかた
  *   GET  /api/bi/health        … 計測の健康診断(鍵・GA4・Search Console・カスタムディメンション)
  *   POST /api/bi/sync          … { from, to } を取り込む(31日まで)。毎朝はCronが自動で取り込む
  *
@@ -81,7 +82,7 @@ async function bi(request, env, url, parts) {
   };
   try {
     if (request.method === 'GET' && parts.length === 2)
-      return json({ ok: true, configured: true, data: await queryBi(env, { days: url.searchParams.get('days'), end: url.searchParams.get('end') }) });
+      return json({ ok: true, configured: true, data: await queryBi(env, Object.fromEntries(['days', 'end', 'from', 'to', 'compare', 'cmpFrom'].map((k) => [k, url.searchParams.get(k)]))) });
     if (request.method === 'GET' && parts[2] === 'health' && parts.length === 3) return json({ ok: true, configured: true, data: await diagnose(env) });
     if (request.method === 'POST' && parts[2] === 'sync' && parts.length === 3) {
       const origin = request.headers.get('Origin');
